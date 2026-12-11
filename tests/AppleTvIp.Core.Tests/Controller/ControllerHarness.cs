@@ -175,7 +175,9 @@ internal sealed class ControllerHarness
     private readonly Dictionary<FakeTcpConnection, AppleTvPeer> _peers = new();
     private readonly Dictionary<FakeTcpConnection, int> _consumed = new();
 
-    public ControllerHarness(string ipAddress = "", string deviceName = "Living Room", string savedCredentials = null)
+    /// <param name="wrapScheduler">Optionally wraps the scheduler the controller gets (for fault injection).</param>
+    public ControllerHarness(string ipAddress = "", string deviceName = "Living Room", string savedCredentials = null,
+        Func<ManualScheduler, IScheduler> wrapScheduler = null)
     {
         Scheduler = new ManualScheduler();
         Tcp = new FakeTcpConnector(Scheduler);
@@ -190,7 +192,8 @@ internal sealed class ControllerHarness
         }
         Controller = new AppleTvController(Options, new PlatformServices
         {
-            Scheduler = Scheduler, Tcp = Tcp, Udp = Udp, Files = Files, Log = Log, Random = new SecureRandomSource(),
+            Scheduler = wrapScheduler != null ? wrapScheduler(Scheduler) : Scheduler,
+            Tcp = Tcp, Udp = Udp, Files = Files, Log = Log, Random = new SecureRandomSource(),
         }, View);
     }
 
@@ -331,6 +334,31 @@ internal sealed class ControllerHarness
         Assert.True(h.View.IsConnected);
         return h;
     }
+}
+
+/// <summary>A scheduler whose next <see cref="After"/> throws once <see cref="ThrowOnNextAfter"/> is set.</summary>
+internal sealed class FlakyScheduler : IScheduler
+{
+    private readonly IScheduler _inner;
+
+    public FlakyScheduler(IScheduler inner) => _inner = inner;
+
+    public bool ThrowOnNextAfter { get; set; }
+
+    public void Post(Action action) => _inner.Post(action);
+
+    public ICancelable After(TimeSpan delay, Action action)
+    {
+        if (ThrowOnNextAfter)
+        {
+            ThrowOnNextAfter = false;
+            throw new InvalidOperationException("scheduler refused a timer");
+        }
+        return _inner.After(delay, action);
+    }
+
+    public void RunInBackground<T>(Func<T> work, Action<T> done, Action<Exception> failed) =>
+        _inner.RunInBackground(work, done, failed);
 }
 
 /// <summary>

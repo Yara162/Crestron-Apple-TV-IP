@@ -100,7 +100,7 @@ namespace AppleTvIp.Core.Controller
                     if (byIp)
                     {
                         _deviceName = svc.Name;
-                        _view.DeviceName(svc.Name);
+                        ToView("DeviceName", v => v.DeviceName(svc.Name));
                     }
                     _discovered();
                     return;
@@ -193,6 +193,7 @@ namespace AppleTvIp.Core.Controller
             Log("TCP closed: " + reason);
             if (_state == State.Pairing)
             {
+                EndPairing();
                 Fail("Pairing interrupted", false);
                 Status(StatusCode.Fault, "Pairing interrupted; press Pair to try again");
             }

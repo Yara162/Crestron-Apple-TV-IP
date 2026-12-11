@@ -121,9 +121,20 @@ namespace AppleTvIp.Core.Controller
 
         private void PairFail(string text)
         {
+            EndPairing();
             Fail("pairing: " + text, false);
             Status(StatusCode.Fault, text);
+        }
+
+        /// <summary>
+        /// A pairing attempt is over (failed, interrupted, abandoned or replaced): forget it, so
+        /// the startup connect after a later Start is not skipped and no held PIN carries over.
+        /// </summary>
+        private void EndPairing()
+        {
             _pairing = false;
+            _pinReady = false;
+            _pin = "";
         }
 
         /// <summary>The status text for a pairing error: the protocol's own text, else "Pairing failed: …".</summary>
@@ -180,10 +191,8 @@ namespace AppleTvIp.Core.Controller
                 {
                     Save(creds);
                     Log("paired");
-                    Reset();
-                    _pairing = false;
                     _state = State.Idle;
-                    ConnectNow();
+                    ConnectNow(); // ends the pairing and resets
                 }, e => PairFail(PairText(e)));
             }
             else

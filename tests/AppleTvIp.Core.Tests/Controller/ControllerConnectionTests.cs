@@ -312,6 +312,30 @@ public class ControllerConnectionTests
     [Fact]
     public void An_exception_in_a_session_callback_becomes_a_session_error_and_a_retry()
     {
+        FlakyScheduler flaky = null;
+        var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format(),
+            wrapScheduler: s => flaky = new FlakyScheduler(s));
+        h.Start();
+        h.AnswerDiscovery();
+        h.Accept();
+        // The _systemInfo reply callback (run inside Session.Receive) sends _touchStart and
+        // arms its timeout: make that timer throw.
+        h.Peer.Responders["_systemInfo"] = _ =>
+        {
+            flaky.ThrowOnNextAfter = true;
+            return new OpackDict();
+        };
+        h.Pump(); // must not throw out of the scheduler
+        Assert.True(h.Log.Has("session error: scheduler refused a timer"));
+        Assert.Equal("Connection lost, retrying in 2s", h.View.StatusText);
+        Assert.True(h.Connection.Closed);
+        h.Advance(2);
+        Assert.Equal("Discovering…", h.View.StatusText);
+    }
+
+    [Fact]
+    public void A_view_that_throws_is_logged_and_the_session_carries_on()
+    {
         var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format());
         h.View.OnConnected = on =>
         {
@@ -320,8 +344,89 @@ public class ControllerConnectionTests
         h.Start();
         h.DiscoverConnectAndPump(); // must not throw out of the scheduler
         Assert.True(h.Log.Has("boom"));
-        Assert.Equal("Connection lost, retrying in 2s", h.View.StatusText);
-        Assert.True(h.Connection.Closed);
+        Assert.Equal("Connected", h.View.StatusText);
+        Assert.False(h.Connection.Closed);
+    }
+
+    [Fact]
+    public void A_view_that_throws_on_Connection_lost_does_not_stop_the_reconnect()
+    {
+        var h = new ControllerHarness(savedCredentials: ValidCreds);
+        bool thrown = false;
+        h.View.OnStatus = (_, text) =>
+        {
+            if (!thrown && text.StartsWith("Connection lost"))
+            {
+                thrown = true;
+                throw new InvalidOperationException("view broke");
+            }
+        };
+        h.Start();
+        h.AnswerDiscovery();
+        h.Connection.Drop("connection refused");
+        h.Run();
+        Assert.True(thrown);
+        Assert.True(h.Log.Has("view broke"));
+        int queries = h.Udp.Sent.Count;
+        h.Advance(2);
+        Assert.Equal(queries + 1, h.Udp.Sent.Count);
+        Assert.Equal("Discovering…", h.View.StatusText);
+    }
+
+    [Fact]
+    public void A_view_that_throws_on_Apple_TV_not_found_does_not_stop_the_retry()
+    {
+        var h = new ControllerHarness(deviceName: "Nowhere", savedCredentials: ValidCreds);
+        bool thrown = false;
+        h.View.OnStatus = (_, text) =>
+        {
+            if (!thrown && text == "Apple TV not found")
+            {
+                thrown = true;
+                throw new InvalidOperationException("view broke");
+            }
+        };
+        h.Start();
+        h.Advance(6); // t = 6.5: not found
+        Assert.True(thrown);
+        Assert.Equal(4, h.Udp.Sent.Count);
+        h.Advance(15); // t = 21.5: discovery again
+        Assert.Equal(5, h.Udp.Sent.Count);
+        Assert.Equal("Discovering…", h.View.StatusText);
+    }
+
+    [Fact]
+    public void Stop_during_pairing_then_Start_connects_from_saved_credentials()
+    {
+        var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format());
+        h.Start();
+        h.Controller.Pair();
+        h.Run();
+        h.Controller.Stop();
+        h.Run();
+        h.Start();
+        Assert.Equal("Discovering…", h.View.StatusText);
+        h.DiscoverConnectAndPump();
+        Assert.Equal("Connected", h.View.StatusText);
+    }
+
+    [Fact]
+    public void Start_after_an_interrupted_pairing_and_Stop_connects()
+    {
+        var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format());
+        h.Start();
+        h.Controller.Pair();
+        h.Run();
+        h.AnswerDiscovery();
+        h.Accept();
+        h.Connection.Drop("reset");
+        h.Run();
+        Assert.Equal("Pairing interrupted; press Pair to try again", h.View.StatusText);
+        h.Controller.Stop();
+        h.Run();
+        h.Start();
+        h.DiscoverConnectAndPump();
+        Assert.Equal("Connected", h.View.StatusText);
     }
 
     [Fact]

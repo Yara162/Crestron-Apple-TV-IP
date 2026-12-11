@@ -94,7 +94,7 @@ namespace AppleTvIp.Core.Controller
             _attempt = 0;
             int run = ++_runId;
             Status(StatusCode.Initializing, "Starting…");
-            if (_deviceName != "") _view.DeviceName(_deviceName);
+            if (_deviceName != "") ToView("DeviceName", v => v.DeviceName(_deviceName));
             // Not if Pair was pressed in the meantime: that would cut the pairing off.
             _scheduler.After(StartupDelay, () =>
             {
@@ -106,6 +106,7 @@ namespace AppleTvIp.Core.Controller
         {
             _running = false;
             _runId++;
+            EndPairing();
             Reset();
             _state = State.Idle;
             if (_udp != null)
@@ -131,6 +132,7 @@ namespace AppleTvIp.Core.Controller
 
         private void DoUnpair()
         {
+            EndPairing();
             Reset();
             Save(null);
             _state = State.Idle;
@@ -161,11 +163,32 @@ namespace AppleTvIp.Core.Controller
 
         // ------------------------------------------------------------ outputs
 
-        private void Log(string message) => _log.Debug(message);
+        /// <summary>Logging never fails the caller.</summary>
+        private void Log(string message)
+        {
+            try { _log.Debug(message); }
+            catch (Exception) { /* nowhere left to report it */ }
+        }
+
+        /// <summary>
+        /// Calls the view; an exception there is logged and the caller carries on, so a failing
+        /// output can never cut a state change (or the timer that follows it) short.
+        /// </summary>
+        private void ToView(string what, Action<IControllerView> call)
+        {
+            try
+            {
+                call(_view);
+            }
+            catch (Exception e)
+            {
+                Log("view " + what + " failed: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
 
         private void Status(StatusCode code, string text)
         {
-            _view.Status(code, text);
+            ToView("Status", v => v.Status(code, text));
             if (code != StatusCode.Ok) ShowConnected(false);
             Log("status: " + text);
         }
@@ -174,20 +197,20 @@ namespace AppleTvIp.Core.Controller
         {
             if (_connectedShown == on) return;
             _connectedShown = on;
-            _view.Connected(on);
+            ToView("Connected", v => v.Connected(on));
         }
 
         private void ShowPinNeeded(bool on)
         {
             if (_pinNeededShown == on) return;
             _pinNeededShown = on;
-            _view.PinNeeded(on);
+            ToView("PinNeeded", v => v.PinNeeded(on));
         }
 
         private void ShowCredentials(string text)
         {
             _credentialsText = text;
-            _view.Credentials(text);
+            ToView("Credentials", v => v.Credentials(text));
         }
 
         // ------------------------------------------------------------ scheduling
@@ -218,7 +241,11 @@ namespace AppleTvIp.Core.Controller
         {
             Log(what + " failed: " + e.GetType().Name + ": " + e.Message);
             if (_state == State.Pairing) PairFail("Pairing failed: " + e.Message);
-            else if (_state != State.Idle) Fail(what + " failed: " + e.Message, true);
+            else if (_state != State.Idle)
+            {
+                EndPairing(); // e.g. during pairing's discovery: drop back to a normal reconnect
+                Fail(what + " failed: " + e.Message, true);
+            }
         }
 
         /// <summary>A timer that does nothing once the connection it belongs to has been reset.</summary>
@@ -358,6 +385,7 @@ namespace AppleTvIp.Core.Controller
 
         private void ConnectNow()
         {
+            EndPairing();
             Reset();
             var creds = CurrentCredentials(out string why);
             if (creds == null)

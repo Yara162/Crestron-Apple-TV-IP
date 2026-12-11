@@ -24,6 +24,9 @@ public sealed class RecordingView : IControllerView
     /// <summary>Called by a test to simulate a view that throws (for example a broken SIMPL+ glue layer).</summary>
     public Action<bool> OnConnected { get; set; }
 
+    /// <summary>Called after each status is recorded (a test may throw from it).</summary>
+    public Action<StatusCode, string> OnStatus { get; set; }
+
     public List<string> StatusHistory
     {
         get { lock (_lock) return new List<string>(_statusHistory); }
@@ -37,6 +40,7 @@ public sealed class RecordingView : IControllerView
             StatusText = text;
             _statusHistory.Add(text);
         }
+        OnStatus?.Invoke(code, text);
     }
 
     public void Connected(bool on)
