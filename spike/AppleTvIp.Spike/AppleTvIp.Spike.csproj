@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>AppleTvIp.Spike</RootNamespace>
+    <AssemblyName>AppleTvIp.Spike</AssemblyName>
+    <ProgramEntryPoint>AppleTvIp.Spike.ControlSystem</ProgramEntryPoint>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Crestron.SimplSharp.SDK.Program" Version="2.22.59" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AppleTvIp.Core\AppleTvIp.Core.csproj" />
+  </ItemGroup>
+</Project>
