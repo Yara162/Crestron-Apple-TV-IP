@@ -65,6 +65,8 @@ namespace AppleTvIp.Core.Controller
             _ipAddress = (options.IpAddress ?? "").Trim();
             _deviceName = (options.DeviceName ?? "").Trim();
             _mdnsPort = options.MdnsPort;
+            _appCount = Math.Max(0, options.AppSlots);
+            _slots = new AppSlots(_appCount);
         }
 
         // ------------------------------------------------------------ inputs
@@ -93,6 +95,7 @@ namespace AppleTvIp.Core.Controller
             _running = true;
             _attempt = 0;
             int run = ++_runId;
+            LoadSlots(); // saved names show before the Apple TV's list arrives
             Status(StatusCode.Initializing, "Starting…");
             if (_deviceName != "") ToView("DeviceName", v => v.DeviceName(_deviceName));
             // Not if Pair was pressed in the meantime: that would cut the pairing off.
@@ -363,6 +366,7 @@ namespace AppleTvIp.Core.Controller
             _session = null;
             _setup = null;
             _verify = null;
+            ClearFeedback();
             ShowPinNeeded(false);
         }
 

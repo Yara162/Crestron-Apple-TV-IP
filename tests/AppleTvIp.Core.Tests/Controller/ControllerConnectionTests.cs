@@ -227,7 +227,7 @@ public class ControllerConnectionTests
         Assert.True(h.View.IsConnected);
 
         var names = peer.Received.Select(m => (string)m["_i"]).ToArray();
-        Assert.Equal(AppleTvPeer.StartupRequests.Concat(new[] { "_interest" }), names);
+        Assert.Equal(AppleTvPeer.StartupRequests.Concat(new[] { "_interest", "FetchLaunchableApplicationsEvent" }), names);
         var info = (OpackDict)peer.Received[0]["_c"];
         Assert.Equal("Apple TV to Crestron IP Plugin", info["name"]);
         Assert.Equal(creds.ClientId, info["_idsID"]);
@@ -512,7 +512,7 @@ public class ControllerConnectionTests
 
     // ---------------------------------------------------------------- review focus
 
-    [Fact(Skip = "enabled in Task 9: needs Key()")]
+    [Fact]
     public void Key_presses_from_eight_threads_keep_frames_in_counter_order()
     {
         var log = new ListLog();
@@ -528,16 +528,11 @@ public class ControllerConnectionTests
         controller.Start();
         Assert.True(SpinWait.SpinUntil(() => view.IsConnected, TimeSpan.FromSeconds(20)), "connected");
 
-        // Task 9: replace with controller.Key(RemoteKey.Up, true).
-        MethodInfo keyMethod = typeof(AppleTvController).GetMethod("Key");
-        Assert.NotNull(keyMethod);
-        Action<RemoteKey, bool> key = (k, pressed) => keyMethod.Invoke(controller, new object[] { k, pressed });
-
         var threads = Enumerable.Range(0, 8).Select(_ => new Thread(() =>
         {
             for (int i = 0; i < 50; i++)
             {
-                key(RemoteKey.Up, true);
+                controller.Key(RemoteKey.Up, true);
             }
         })).ToList();
         threads.ForEach(t => t.Start());

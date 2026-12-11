@@ -24,6 +24,7 @@ namespace AppleTvIp.Core.Controller
             _state = State.Starting;
             var session = new Session(_verify.OutKey, _verify.InKey, Write);
             _session = session;
+            OnSessionCreated(session);
             int g = _generation;
 
             var steps = new[]
@@ -85,6 +86,7 @@ namespace AppleTvIp.Core.Controller
             _attempt = 0;
             Status(StatusCode.Ok, "Connected");
             ShowConnected(true);
+            FetchApps();
         }
 
         private void SessionFrame(byte type, byte[] header, byte[] payload)

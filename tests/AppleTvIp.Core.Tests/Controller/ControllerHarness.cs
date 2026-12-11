@@ -28,6 +28,10 @@ internal sealed class AppleTvPeer
         {
             Responders[name] = _ => new OpackDict();
         }
+        foreach (var name in new[] { "_mcc", "_launchApp", "_tiStop", "FetchLaunchableApplicationsEvent" })
+        {
+            Responders[name] = _ => new OpackDict();
+        }
     }
 
     /// <summary>The requests the controller sends when a session starts, in order.</summary>
