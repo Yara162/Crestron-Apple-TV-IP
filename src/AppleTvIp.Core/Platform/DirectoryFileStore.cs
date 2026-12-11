@@ -24,7 +24,12 @@ namespace AppleTvIp.Core.Platform
         public void Write(string name, string text)
         {
             Directory.CreateDirectory(_directory);
-            File.WriteAllText(Path.Combine(_directory, name), text, Utf8);
+            // Write a temp file, then swap it in: a power cut mid-write must not destroy the old content.
+            string path = Path.Combine(_directory, name);
+            string temp = path + ".tmp";
+            File.WriteAllText(temp, text, Utf8);
+            if (File.Exists(path)) File.Replace(temp, path, null);
+            else File.Move(temp, path);
         }
 
         public void Delete(string name)

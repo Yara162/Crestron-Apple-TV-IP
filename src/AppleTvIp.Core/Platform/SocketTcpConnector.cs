@@ -13,7 +13,11 @@ namespace AppleTvIp.Core.Platform
     public sealed class SocketTcpConnector : ITcpConnector
     {
         private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(5);
+        private static int _activeThreads;
         private readonly IScheduler _scheduler;
+
+        /// <summary>Receive threads currently running (for tests).</summary>
+        internal static int ActiveThreads => Volatile.Read(ref _activeThreads);
 
         public SocketTcpConnector(IScheduler scheduler)
         {
@@ -23,7 +27,12 @@ namespace AppleTvIp.Core.Platform
         public ITcpConnection Connect(string host, int port, ITcpHandler handler)
         {
             var connection = new Connection(_scheduler, handler);
-            var thread = new Thread(() => connection.Run(host, port)) { IsBackground = true, Name = "AppleTvIp.Tcp" };
+            Interlocked.Increment(ref _activeThreads);
+            var thread = new Thread(() =>
+            {
+                try { connection.RunGuarded(host, port); }
+                finally { Interlocked.Decrement(ref _activeThreads); }
+            }) { IsBackground = true, Name = "AppleTvIp.Tcp" };
             thread.Start();
             return connection;
         }
@@ -44,7 +53,21 @@ namespace AppleTvIp.Core.Platform
                 _handler = handler;
             }
 
-            public void Run(string host, int port)
+            /// <summary>Nothing may escape the thread: on .NET Framework an unhandled exception ends the process.</summary>
+            public void RunGuarded(string host, int port)
+            {
+                try
+                {
+                    Run(host, port);
+                }
+                catch (Exception e)
+                {
+                    try { Fail(Describe(e)); }
+                    catch (Exception) { /* nothing left to do */ }
+                }
+            }
+
+            private void Run(string host, int port)
             {
                 TcpClient client = null;
                 try
@@ -66,6 +89,11 @@ namespace AppleTvIp.Core.Platform
                         return;
                     }
                     client.NoDelay = true;
+                    // A peer that stops reading must not stall the scheduler thread in Write forever,
+                    // and a half-open connection (cable pulled) must eventually be noticed.
+                    client.SendTimeout = 5000;
+                    try { client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true); }
+                    catch (Exception) { /* not supported here */ }
                     lock (_lock)
                     {
                         if (_closed) return;
@@ -135,7 +163,11 @@ namespace AppleTvIp.Core.Platform
             {
                 TcpClient client;
                 lock (_lock) client = _client;
-                try { client?.Close(); }
+                if (client == null) return;
+                // Shutdown first: Close alone need not wake a thread blocked in Read on every runtime (Mono).
+                try { client.Client.Shutdown(SocketShutdown.Both); }
+                catch (Exception) { /* not connected, or already gone */ }
+                try { client.Close(); }
                 catch (Exception) { /* already gone */ }
             }
 

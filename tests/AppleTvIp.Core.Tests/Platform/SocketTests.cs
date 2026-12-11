@@ -131,4 +131,72 @@ public class SocketTests
             try { Directory.Delete(Path.GetDirectoryName(dir)!, true); } catch (IOException) { }
         }
     }
+
+    [Fact]
+    public void Tcp_Close_ends_the_receive_thread_promptly()
+    {
+        using var scheduler = new SerialScheduler(new ListLog());
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            var handler = new QueueHandler();
+            int before = SocketTcpConnector.ActiveThreads;
+            var conn = new SocketTcpConnector(scheduler).Connect("127.0.0.1", port, handler);
+            using var server = listener.AcceptTcpClient();
+            Assert.Equal("connected", handler.Next());
+            Assert.Equal(before + 1, SocketTcpConnector.ActiveThreads);
+            conn.Close();
+            Assert.True(WaitFor(() => SocketTcpConnector.ActiveThreads == before, 2), "receive thread still running after Close");
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    [Fact]
+    public void Udp_Close_ends_the_receive_thread_promptly_and_Send_never_throws()
+    {
+        using var scheduler = new SerialScheduler(new ListLog());
+        int before = SocketUdpFactory.ActiveThreads;
+        var endpoint = new SocketUdpFactory(scheduler).Open((ip, data) => { });
+        Assert.Equal(before + 1, SocketUdpFactory.ActiveThreads);
+        endpoint.Send("256.256.256.256", 9, new byte[] { 1 }); // invalid address: dropped
+        endpoint.Send("no-such-host.invalid", 9, new byte[] { 1 });
+        endpoint.Close();
+        Assert.True(WaitFor(() => SocketUdpFactory.ActiveThreads == before, 3), "receive thread still running after Close");
+        endpoint.Send("127.0.0.1", 9, new byte[] { 1 }); // after Close: dropped
+        endpoint.Close(); // twice is fine
+    }
+
+    [Fact]
+    public void DirectoryFileStore_write_replaces_atomically_and_leaves_no_temp_file()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "atv-files-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new DirectoryFileStore(dir);
+            store.Write("a.txt", "one");
+            store.Write("a.txt", "two");
+            Assert.Equal("two", store.Read("a.txt"));
+            Assert.Equal(new[] { "a.txt" }, Directory.GetFiles(dir).Select(Path.GetFileName).ToArray());
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
+    }
+
+    private static bool WaitFor(Func<bool> condition, double seconds)
+    {
+        var end = DateTime.UtcNow.AddSeconds(seconds);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > end) return false;
+            Thread.Sleep(20);
+        }
+        return true;
+    }
 }

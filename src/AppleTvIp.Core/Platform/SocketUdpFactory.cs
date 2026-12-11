@@ -8,7 +8,11 @@ namespace AppleTvIp.Core.Platform
     /// <summary><see cref="IUdpFactory"/> on <see cref="UdpClient"/>, bound to an ephemeral port.</summary>
     public sealed class SocketUdpFactory : IUdpFactory
     {
+        private static int _activeThreads;
         private readonly IScheduler _scheduler;
+
+        /// <summary>Receive threads currently running (for tests).</summary>
+        internal static int ActiveThreads => Volatile.Read(ref _activeThreads);
 
         public SocketUdpFactory(IScheduler scheduler)
         {
@@ -18,7 +22,13 @@ namespace AppleTvIp.Core.Platform
         public IUdpEndpoint Open(Action<string, byte[]> onReceived)
         {
             var endpoint = new Endpoint(_scheduler, onReceived);
-            var thread = new Thread(endpoint.Receive) { IsBackground = true, Name = "AppleTvIp.Udp" };
+            Interlocked.Increment(ref _activeThreads);
+            var thread = new Thread(() =>
+            {
+                try { endpoint.Receive(); }
+                catch (Exception) { /* nothing may escape the thread: it would end the process on .NET Framework */ }
+                finally { Interlocked.Decrement(ref _activeThreads); }
+            }) { IsBackground = true, Name = "AppleTvIp.Udp" };
             thread.Start();
             return endpoint;
         }
@@ -34,6 +44,8 @@ namespace AppleTvIp.Core.Platform
             {
                 _scheduler = scheduler;
                 _onReceived = onReceived;
+                // Close need not wake a blocked Receive on every runtime (Mono): wake up regularly and look.
+                _client.Client.ReceiveTimeout = 1000;
                 try
                 {
                     // Windows reports ICMP "port unreachable" as a receive error; ignore it.
@@ -56,10 +68,10 @@ namespace AppleTvIp.Core.Platform
                             if (!_closed) _onReceived(ip, data);
                         });
                     }
-                    catch (SocketException)
+                    catch (SocketException e)
                     {
                         if (_closed) return;
-                        Thread.Sleep(10);
+                        if (e.SocketErrorCode != SocketError.TimedOut) Thread.Sleep(10);
                     }
                     catch (ObjectDisposedException)
                     {
@@ -71,7 +83,15 @@ namespace AppleTvIp.Core.Platform
             public void Send(string host, int port, byte[] data)
             {
                 if (_closed) return;
-                _client.Send(data, data.Length, host, port);
+                try
+                {
+                    _client.Send(data, data.Length, host, port);
+                }
+                catch (Exception e) when (e is SocketException || e is ObjectDisposedException || e is ArgumentException)
+                {
+                    // Network unreachable, a Close racing the send, or an unusable address: UDP is
+                    // best effort, so the datagram is dropped.
+                }
             }
 
             public void Close()
