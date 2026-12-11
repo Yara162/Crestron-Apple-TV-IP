@@ -1,0 +1,527 @@
+using System.Reflection;
+using AppleTvIp.Core.Codec;
+using AppleTvIp.Core.Companion;
+using AppleTvIp.Core.Controller;
+using AppleTvIp.Core.Platform;
+using AppleTvIp.Core.Tests.Companion;
+using AppleTvIp.Core.Tests.Fakes;
+using static AppleTvIp.Core.Tests.Controller.ControllerHarness;
+
+namespace AppleTvIp.Core.Tests.Controller;
+
+/// <summary>Discovery, pairing, connection and status (ports tests/test_controller.lua).</summary>
+public class ControllerConnectionTests
+{
+    private static (byte Type, OpackDict Msg) FirstFrame(FakeTcpConnection c) => FakeAppleTvSide.OpenFrame(c.Written[0]);
+
+    // ---------------------------------------------------------------- test_controller.lua
+
+    [Fact]
+    public void No_credentials_gives_Not_paired_and_sends_nothing()
+    {
+        var h = new ControllerHarness();
+        h.Start();
+        h.Advance(5);
+        Assert.Equal("Not paired", h.View.StatusText);
+        Assert.Equal(StatusCode.Compromised, h.View.StatusCode);
+        Assert.Empty(h.Tcp.Connections);
+        Assert.Empty(h.Udp.Sent);
+        Assert.False(h.View.IsConnected);
+    }
+
+    [Fact]
+    public void Malformed_credentials_give_Credentials_invalid()
+    {
+        var h = new ControllerHarness();
+        h.Controller.SetCredentials("not-a-credential");
+        h.Start();
+        h.Advance(5);
+        Assert.Equal("Credentials invalid", h.View.StatusText);
+        Assert.Equal(StatusCode.Compromised, h.View.StatusCode);
+        Assert.Empty(h.Udp.Sent);
+
+        var fromFile = new ControllerHarness(savedCredentials: "not-a-credential");
+        fromFile.Start();
+        Assert.Equal("Credentials invalid", fromFile.View.StatusText);
+    }
+
+    [Fact]
+    public void Discovery_by_name_over_multicast_connects_to_the_SRV_port_and_sends_PV_Start()
+    {
+        var h = new ControllerHarness(savedCredentials: ValidCreds);
+        h.Start();
+        Assert.Equal("Discovering…", h.View.StatusText);
+        Assert.Equal(StatusCode.Initializing, h.View.StatusCode);
+        Assert.Equal("224.0.0.251", h.Udp.Sent[0].Host);
+        Assert.Equal(5353, h.Udp.Sent[0].Port);
+        var query = AppleTvIp.Core.Net.Mdns.Parse(h.Udp.Sent[0].Data);
+        Assert.Empty(query.Records); // a question only
+
+        h.AnswerDiscovery();
+        var c = Assert.Single(h.Tcp.Connections);
+        Assert.Equal(AtvIp, c.Host);
+        Assert.Equal(AtvPort, c.Port);
+        Assert.Equal("Connecting…", h.View.StatusText);
+
+        h.Accept();
+        var (type, msg) = FirstFrame(c);
+        Assert.Equal(FrameType.PvStart, type);
+        Assert.Equal(4L, msg["_auTy"]);
+        Assert.Equal(32, FakeAppleTvSide.Pd(msg)[Tlv8Type.PublicKey].Length);
+        Assert.Equal("Connecting…", h.View.StatusText);
+    }
+
+    [Fact]
+    public void An_IP_address_sends_the_query_straight_to_that_IP()
+    {
+        var h = new ControllerHarness(ipAddress: AtvIp, savedCredentials: ValidCreds);
+        h.Start();
+        Assert.Equal(AtvIp, h.Udp.Sent[0].Host);
+        Assert.Equal(5353, h.Udp.Sent[0].Port);
+    }
+
+    [Fact]
+    public void Apple_TV_not_found_after_4_tries_then_retries_15_s_later()
+    {
+        var h = new ControllerHarness(deviceName: "Nowhere", savedCredentials: ValidCreds);
+        h.Start(); // t = 0.5: try 1
+        h.Advance(4.5); // t = 5.0: try 4
+        Assert.Equal(4, h.Udp.Sent.Count);
+        Assert.Equal("Discovering…", h.View.StatusText);
+        h.AnswerDiscovery(); // Living Room is not the one asked for
+        Assert.Empty(h.Tcp.Connections);
+
+        h.Advance(1.5); // t = 6.5
+        Assert.Equal("Apple TV not found", h.View.StatusText);
+        Assert.Equal(StatusCode.NotPresent, h.View.StatusCode);
+        Assert.Equal(4, h.Udp.Sent.Count);
+
+        h.Advance(14.9);
+        Assert.Equal(4, h.Udp.Sent.Count);
+        h.Advance(0.1); // t = 21.5
+        Assert.Equal(5, h.Udp.Sent.Count);
+        Assert.Equal("Discovering…", h.View.StatusText);
+    }
+
+    [Fact]
+    public void Dropped_connection_retries_after_2_s_with_a_fresh_discovery()
+    {
+        var h = new ControllerHarness(savedCredentials: ValidCreds);
+        h.Start();
+        h.AnswerDiscovery();
+        var c = h.Accept();
+        c.Drop("closed by peer");
+        h.Run();
+        Assert.Equal("Connection lost, retrying in 2s", h.View.StatusText);
+        Assert.Equal(StatusCode.Fault, h.View.StatusCode);
+        Assert.True(c.Closed);
+
+        int before = h.Udp.Sent.Count;
+        h.Advance(2);
+        Assert.Equal(before + 1, h.Udp.Sent.Count);
+        Assert.Equal("Discovering…", h.View.StatusText);
+    }
+
+    [Fact]
+    public void Pair_connects_and_sends_PS_Start_and_Unpair_clears_the_credentials_and_the_file()
+    {
+        var h = new ControllerHarness(savedCredentials: ValidCreds);
+        h.Start();
+        h.Advance(0.5);
+        h.Controller.Pair();
+        h.Run();
+        Assert.Equal("Discovering…", h.View.StatusText);
+        h.AnswerDiscovery();
+        Assert.Equal("Pairing… starting", h.View.StatusText);
+        var c = h.Accept();
+        Assert.Single(h.Tcp.Connections);
+        Assert.Equal(FrameType.PsStart, FirstFrame(c).Type);
+
+        h.Controller.Unpair();
+        h.Run();
+        Assert.Equal("", h.View.CredentialsShown);
+        Assert.Equal("Not paired", h.View.StatusText);
+        Assert.Equal(StatusCode.Compromised, h.View.StatusCode);
+        Assert.False(h.Files.Files.ContainsKey("Living_Room.txt"));
+        Assert.True(c.Closed);
+    }
+
+    [Fact]
+    public void With_an_IP_set_the_reported_name_replaces_Device_name()
+    {
+        var h = new ControllerHarness(ipAddress: AtvIp, deviceName: "Wrong Name", savedCredentials: ValidCreds);
+        h.Start();
+        h.AnswerDiscovery();
+        Assert.Single(h.Tcp.Connections);
+        Assert.Equal("Living Room", h.View.DeviceNameShown);
+    }
+
+    [Fact]
+    public void Credentials_stay_keyed_by_IP()
+    {
+        var h = new ControllerHarness(ipAddress: AtvIp, deviceName: "Anything");
+        h.Start();
+        h.Advance(1.5);
+        h.Controller.SetCredentials(ValidCreds);
+        h.Run();
+        Assert.Equal(ValidCreds, h.Files.Files["10_0_5_118.txt"]);
+        Assert.Equal(ValidCreds, h.View.CredentialsShown);
+        Assert.Equal("Discovering…", h.View.StatusText);
+    }
+
+    [Fact]
+    public void Pair_pressed_before_the_startup_connect_is_not_cut_off()
+    {
+        var h = new ControllerHarness();
+        h.Controller.Start();
+        h.Controller.Pair();
+        h.Advance(2);
+        Assert.StartsWith("Discovering", h.View.StatusText);
+        Assert.DoesNotContain("Not paired", h.View.StatusHistory);
+    }
+
+    // ---------------------------------------------------------------- pairing and session
+
+    [Fact]
+    public void Pair_then_PIN_then_verify_then_session_start_reaches_Connected()
+    {
+        var h = new ControllerHarness();
+        h.Start();
+        Assert.Equal("Not paired", h.View.StatusText);
+
+        h.Controller.Pair();
+        h.Run();
+        h.DiscoverConnectAndPump();
+        Assert.Equal("Pairing… enter the PIN shown on the TV", h.View.StatusText);
+        Assert.Equal(StatusCode.Initializing, h.View.StatusCode);
+        Assert.True(h.View.PinNeededShown);
+        var pairing = h.Connection;
+        var pairingPeer = h.Peer;
+
+        h.Controller.SubmitPin("1234");
+        h.Run();
+        Assert.Contains("Pairing… working (about 5 s)", h.View.StatusHistory);
+        Assert.False(h.View.PinNeededShown);
+        h.Pump();
+        Assert.True(pairingPeer.Side.PinAccepted);
+        Assert.True(pairingPeer.Side.ClientSetupSignatureValid);
+        Assert.Equal("Apple TV to Crestron IP Plugin", pairingPeer.Side.ClientName);
+        Assert.True(pairing.Closed);
+
+        string saved = h.Files.Files["Living_Room.txt"];
+        Assert.Equal(saved, h.View.CredentialsShown);
+        var creds = Credentials.Parse(saved);
+        Assert.Equal(FakeAppleTvSide.AtvLtpk, creds.Ltpk);
+        Assert.Equal(FakeAppleTvSide.AtvId, creds.AtvId);
+        Assert.Equal(pairingPeer.Side.ClientPairingId, creds.ClientId);
+
+        // Paired: a fresh discovery, then pair-verify and the session start.
+        Assert.Equal("Discovering…", h.View.StatusText);
+        h.DiscoverConnectAndPump();
+        var peer = h.Peer;
+        Assert.True(peer.Verified);
+        Assert.Null(peer.Error);
+        Assert.Equal(2, h.Tcp.Connections.Count);
+        Assert.Equal("Connected", h.View.StatusText);
+        Assert.Equal(StatusCode.Ok, h.View.StatusCode);
+        Assert.True(h.View.IsConnected);
+
+        var names = peer.Received.Select(m => (string)m["_i"]).ToArray();
+        Assert.Equal(AppleTvPeer.StartupRequests.Concat(new[] { "_interest" }), names);
+        var info = (OpackDict)peer.Received[0]["_c"];
+        Assert.Equal("Apple TV to Crestron IP Plugin", info["name"]);
+        Assert.Equal(creds.ClientId, info["_idsID"]);
+        string idHex = new string(System.Text.Encoding.ASCII.GetString(creds.ClientId)
+            .Where(Uri.IsHexDigit).Take(12).ToArray()).ToLowerInvariant();
+        Assert.Equal(idHex, info["_i"]);
+        Assert.Equal("iPhone10,6", info["model"]);
+        Assert.Equal(512L, info["_cf"]);
+        var touch = (OpackDict)peer.Received[1]["_c"];
+        Assert.Equal(1000.0, touch["_width"]);
+        var start = (OpackDict)peer.Received[2]["_c"];
+        Assert.Equal("com.apple.tvremoteservices", start["_srvT"]);
+        Assert.Equal(1L, peer.Received[5]["_t"]); // _interest is an event
+        var interest = (OpackArray)((OpackDict)peer.Received[5]["_c"])["_regEvents"];
+        Assert.Equal(new object[] { "_iMC" }, interest.ToArray());
+    }
+
+    [Fact]
+    public void Wrong_PIN_shows_Wrong_PIN_and_does_not_retry()
+    {
+        var h = new ControllerHarness();
+        h.Start();
+        h.Controller.Pair();
+        h.Run();
+        h.DiscoverConnectAndPump();
+        h.Controller.SubmitPin("9999");
+        h.Pump();
+        Assert.False(h.Peer.Side.PinAccepted);
+        Assert.Equal("Wrong PIN", h.View.StatusText);
+        Assert.Equal(StatusCode.Fault, h.View.StatusCode);
+        Assert.True(h.Connection.Closed);
+        int queries = h.Udp.Sent.Count;
+        h.Advance(60);
+        Assert.Equal(queries, h.Udp.Sent.Count);
+        Assert.Single(h.Tcp.Connections);
+    }
+
+    [Fact]
+    public void A_bad_Apple_TV_signature_in_pair_verify_gives_Pair_required_without_retrying()
+    {
+        var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format());
+        h.Start();
+        h.AnswerDiscovery();
+        h.Accept();
+        h.Peer.Side.BadSignature = true;
+        h.Pump();
+        Assert.Equal("Pair required", h.View.StatusText);
+        Assert.Equal(StatusCode.Compromised, h.View.StatusCode);
+        h.Advance(60);
+        Assert.Single(h.Tcp.Connections);
+    }
+
+    [Fact]
+    public void Pairing_interrupted_by_a_dropped_connection_asks_to_press_Pair_again()
+    {
+        var h = new ControllerHarness();
+        h.Start();
+        h.Controller.Pair();
+        h.Run();
+        h.DiscoverConnectAndPump();
+        h.Connection.Drop("reset");
+        h.Run();
+        Assert.Equal("Pairing interrupted; press Pair to try again", h.View.StatusText);
+        Assert.Equal(StatusCode.Fault, h.View.StatusCode);
+        Assert.False(h.View.PinNeededShown);
+        h.Advance(60);
+        Assert.Single(h.Tcp.Connections);
+    }
+
+    [Fact]
+    public void A_session_frame_that_fails_to_decrypt_reconnects()
+    {
+        var h = Connected();
+        h.Connection.Deliver(h.Peer.GarbageFrame());
+        h.Run();
+        Assert.Equal("Connection lost, retrying in 2s", h.View.StatusText);
+        Assert.False(h.View.IsConnected);
+        Assert.True(h.Log.Has("session error: frame failed authentication"));
+        Assert.True(h.Connection.Closed);
+    }
+
+    [Fact]
+    public void An_exception_in_a_session_callback_becomes_a_session_error_and_a_retry()
+    {
+        var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format());
+        h.View.OnConnected = on =>
+        {
+            if (on) throw new InvalidOperationException("boom");
+        };
+        h.Start();
+        h.DiscoverConnectAndPump(); // must not throw out of the scheduler
+        Assert.True(h.Log.Has("boom"));
+        Assert.Equal("Connection lost, retrying in 2s", h.View.StatusText);
+        Assert.True(h.Connection.Closed);
+    }
+
+    [Fact]
+    public void A_startup_request_that_times_out_reconnects()
+    {
+        var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format());
+        h.Start();
+        h.AnswerDiscovery();
+        h.Accept();
+        h.Peer.Responders["_sessionStart"] = _ => null;
+        h.Pump();
+        Assert.Equal("Connecting…", h.View.StatusText);
+        h.Advance(9.9);
+        Assert.Equal("Connecting…", h.View.StatusText);
+        h.Advance(0.1);
+        Assert.Equal("Connection lost, retrying in 2s", h.View.StatusText);
+        Assert.True(h.Log.Has("_sessionStart timed out"));
+    }
+
+    [Fact]
+    public void Optional_startup_requests_may_fail()
+    {
+        var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format());
+        h.Start();
+        h.AnswerDiscovery();
+        h.Accept();
+        var peer = h.Peer;
+        peer.Responders["_tiStart"] = _ => null;
+        h.Pump();
+        var request = peer.Named("_tiStart").Single();
+        h.Connection.Deliver(peer.ReplyFrame(request, new OpackDict(), "not supported"));
+        h.Run();
+        Assert.Equal("Connected", h.View.StatusText);
+        Assert.True(h.Log.Has("_tiStart not supported: not supported"));
+    }
+
+    [Fact]
+    public void A_pending_retry_does_not_cut_off_a_pairing_started_meanwhile()
+    {
+        var h = new ControllerHarness(savedCredentials: ValidCreds);
+        h.Start();
+        h.AnswerDiscovery();
+        h.Connection.Drop("connection refused");
+        h.Run();
+        Assert.Equal("Connection lost, retrying in 2s", h.View.StatusText);
+
+        h.Controller.Pair();
+        h.Run();
+        h.Advance(2); // the retry was due now; it belongs to the old connection
+        h.AnswerDiscovery();
+        Assert.Equal("Pairing… starting", h.View.StatusText);
+        var c = h.Accept();
+        Assert.Equal(FrameType.PsStart, FirstFrame(c).Type);
+    }
+
+    [Fact]
+    public void Stop_with_a_retry_pending_stays_stopped()
+    {
+        var h = Connected();
+        h.Connection.Drop("Apple TV off");
+        h.Run();
+        h.Controller.Stop();
+        h.Run();
+        int queries = h.Udp.Sent.Count;
+        h.Advance(120);
+        Assert.Equal(queries, h.Udp.Sent.Count);
+        Assert.Equal("Connection lost, retrying in 2s", h.View.StatusText);
+    }
+
+    [Fact]
+    public void Stop_closes_the_connection_and_ignores_late_timers()
+    {
+        var h = Connected();
+        h.Controller.Stop();
+        h.Run();
+        Assert.True(h.Connection.Closed);
+        Assert.False(h.View.IsConnected);
+        int queries = h.Udp.Sent.Count;
+        h.Advance(120);
+        Assert.Equal(queries, h.Udp.Sent.Count);
+        Assert.Single(h.Tcp.Connections);
+    }
+
+    // ---------------------------------------------------------------- review focus
+
+    [Fact(Skip = "enabled in Task 9: needs Key()")]
+    public void Key_presses_from_eight_threads_keep_frames_in_counter_order()
+    {
+        var log = new ListLog();
+        using var scheduler = new SerialScheduler(log);
+        var atv = new LoopbackAppleTv(scheduler);
+        var view = new RecordingView();
+        var files = new MemoryFileStore();
+        files.Files["Living_Room.txt"] = FakeAppleTvSide.Creds().Format();
+        var controller = new AppleTvController(new ControllerOptions { DeviceName = "Living Room" }, new PlatformServices
+        {
+            Scheduler = scheduler, Tcp = atv, Udp = atv, Files = files, Log = log, Random = new SecureRandomSource(),
+        }, view);
+        controller.Start();
+        Assert.True(SpinWait.SpinUntil(() => view.IsConnected, TimeSpan.FromSeconds(20)), "connected");
+
+        // Task 9: replace with controller.Key(RemoteKey.Up, true).
+        MethodInfo keyMethod = typeof(AppleTvController).GetMethod("Key");
+        Assert.NotNull(keyMethod);
+        Action<RemoteKey, bool> key = (k, pressed) => keyMethod.Invoke(controller, new object[] { k, pressed });
+
+        var threads = Enumerable.Range(0, 8).Select(_ => new Thread(() =>
+        {
+            for (int i = 0; i < 50; i++)
+            {
+                key(RemoteKey.Up, true);
+            }
+        })).ToList();
+        threads.ForEach(t => t.Start());
+        threads.ForEach(t => t.Join());
+
+        var peer = atv.Peer;
+        Assert.True(SpinWait.SpinUntil(() => peer.Named("_hidC").Count >= 400 || peer.Error != null, TimeSpan.FromSeconds(20)));
+        Assert.Null(peer.Error); // every frame decrypted with the next counter
+        Assert.Equal(400, peer.Named("_hidC").Count);
+        Assert.True(view.IsConnected);
+    }
+
+    [Fact]
+    public void Refused_connection_retries_with_backoff_2_4_8_30()
+    {
+        var h = new ControllerHarness(savedCredentials: ValidCreds);
+        h.Start();
+        foreach (int delay in new[] { 2, 4, 8, 30, 30 })
+        {
+            h.AnswerDiscovery();
+            h.Connection.Drop("connection refused");
+            h.Run();
+            Assert.Equal($"Connection lost, retrying in {delay}s", h.View.StatusText);
+            Assert.Equal(StatusCode.Fault, h.View.StatusCode);
+            int queries = h.Udp.Sent.Count;
+            h.Advance(delay - 0.1);
+            Assert.Equal(queries, h.Udp.Sent.Count);
+            h.Advance(0.1);
+            Assert.Equal(queries + 1, h.Udp.Sent.Count);
+            Assert.Equal("Discovering…", h.View.StatusText);
+        }
+        Assert.Equal(5, h.Tcp.Connections.Count);
+        Assert.All(h.Tcp.Connections, c => Assert.True(c.Closed));
+    }
+
+    [Fact]
+    public void Reconnect_uses_the_port_from_fresh_discovery()
+    {
+        var h = Connected();
+        Assert.Equal(AtvPort, h.Connection.Port);
+        h.Connection.Drop("Apple TV rebooted");
+        h.Run();
+        h.Advance(2);
+        h.AnswerDiscovery(LivingRoomResponse(49437));
+        Assert.Equal(2, h.Tcp.Connections.Count);
+        Assert.Equal(AtvIp, h.Connection.Host);
+        Assert.Equal(49437, h.Connection.Port);
+        h.Accept();
+        h.Pump();
+        Assert.Equal("Connected", h.View.StatusText);
+    }
+
+    [Fact]
+    public void Failing_file_store_is_logged_and_pairing_still_connects()
+    {
+        var h = new ControllerHarness();
+        h.Files.FailReads = true;
+        h.Files.FailWrites = true;
+        h.Start();
+        Assert.Equal("Not paired", h.View.StatusText);
+        Assert.True(h.Log.Has("file read failed"));
+
+        h.PairAndConnect();
+        Assert.True(h.Log.Has("credential file write failed"));
+        Assert.Empty(h.Files.Files);
+        Assert.Equal("Connected", h.View.StatusText);
+        Assert.True(h.View.IsConnected);
+        Assert.NotEmpty(h.View.CredentialsShown);
+    }
+
+    [Fact]
+    public void Pin_entered_before_M2_is_used_when_M2_arrives()
+    {
+        var h = new ControllerHarness();
+        h.Start();
+        h.Controller.Pair();
+        h.Run();
+        h.AnswerDiscovery();
+        h.Accept(); // PS_Start written; the Apple TV has not answered yet
+        h.Controller.SubmitPin(" 1234 ");
+        h.Run();
+        Assert.Equal("Pairing… starting", h.View.StatusText);
+        Assert.Single(h.Connection.Written);
+
+        var pairingPeer = h.Peer;
+        h.Pump(); // M2 arrives: the held PIN goes out with M3
+        Assert.True(pairingPeer.Side.PinAccepted);
+        Assert.Contains("Pairing… working (about 5 s)", h.View.StatusHistory);
+        h.DiscoverConnectAndPump();
+        Assert.Equal("Connected", h.View.StatusText);
+    }
+}

@@ -1,0 +1,232 @@
+using System;
+using AppleTvIp.Core.Codec;
+using AppleTvIp.Core.Companion;
+
+namespace AppleTvIp.Core.Controller
+{
+    // Pair-verify (every connect) and pair-setup (the Pair button and a PIN).
+    public sealed partial class AppleTvController
+    {
+        private enum PairStep { M1, Pin, Working }
+
+        private PairVerify _verify;
+        private Credentials _creds;
+        private PairSetup _setup;
+        private bool _pairing;
+        private PairStep _pairStep;
+        private bool _pinReady;
+        private string _pin = "";
+
+        // ------------------------------------------------------------ pair-verify
+
+        private void StartVerify(Credentials creds)
+        {
+            _state = State.Verifying;
+            Status(StatusCode.Initializing, "Connecting…");
+            _verify = new PairVerify(creds, _random);
+            _creds = creds;
+            byte[] m1;
+            try
+            {
+                m1 = _verify.M1();
+            }
+            catch (Exception e)
+            {
+                Fail("pair-verify failed: " + e.Message, true);
+                return;
+            }
+            Write(m1);
+        }
+
+        private void VerifyFrame(byte type, byte[] payload)
+        {
+            if (type != FrameType.PvNext)
+            {
+                Log("ignoring frame type " + type + " during verify");
+                return;
+            }
+            var msg = DecodeAuth(payload);
+            if (msg == null)
+            {
+                Fail("bad pair-verify message", true);
+                return;
+            }
+            int? state = AuthState(msg);
+            if (state == 2)
+            {
+                var verify = _verify;
+                InBackground("pair-verify", () => verify.OnM2(msg), Write, OnVerifyM2Failed);
+            }
+            else if (state == 4)
+            {
+                try
+                {
+                    _verify.OnM4(msg);
+                }
+                catch (PairingException e)
+                {
+                    Fail(e.Message, false);
+                    Status(StatusCode.Compromised, e.Message);
+                    return;
+                }
+                Log("pair-verify done");
+                StartSession(_creds);
+            }
+            else
+            {
+                Fail("unexpected pair-verify state " + StateText(state), true);
+            }
+        }
+
+        private void OnVerifyM2Failed(Exception e)
+        {
+            if (!(e is PairingException))
+            {
+                Fail("pair-verify failed: " + e.Message, true);
+                return;
+            }
+            string err = e.Message;
+            if (err.StartsWith("Pair required", StringComparison.Ordinal) || err == "Apple TV signature invalid")
+            {
+                // These credentials do not match this Apple TV: retrying cannot help.
+                Fail(err, false);
+                Status(StatusCode.Compromised, "Pair required");
+            }
+            else
+            {
+                Fail(err, true);
+            }
+        }
+
+        // ------------------------------------------------------------ pair-setup
+
+        private void StartPairing()
+        {
+            Reset();
+            _pairing = true;
+            _pinReady = false;
+            _pin = "";
+            Discover(() =>
+            {
+                _state = State.Pairing;
+                _pairStep = PairStep.M1;
+                Status(StatusCode.Initializing, "Pairing… starting");
+                Connect(() =>
+                {
+                    _setup = new PairSetup(_random);
+                    Write(_setup.M1());
+                });
+            });
+        }
+
+        private void PairFail(string text)
+        {
+            Fail("pairing: " + text, false);
+            Status(StatusCode.Fault, text);
+            _pairing = false;
+        }
+
+        /// <summary>The status text for a pairing error: the protocol's own text, else "Pairing failed: …".</summary>
+        private static string PairText(Exception e) =>
+            e is PairingException ? e.Message : "Pairing failed: " + e.Message;
+
+        private void PairFrame(byte type, byte[] payload)
+        {
+            if (type != FrameType.PsNext)
+            {
+                Log("ignoring frame type " + type + " during pairing");
+                return;
+            }
+            var msg = DecodeAuth(payload);
+            if (msg == null)
+            {
+                PairFail("Pairing failed: bad message");
+                return;
+            }
+            var setup = _setup;
+            int? state = AuthState(msg);
+            if (state == 2)
+            {
+                try
+                {
+                    setup.OnM2(msg);
+                }
+                catch (Exception e)
+                {
+                    PairFail(PairText(e));
+                    return;
+                }
+                _pairStep = PairStep.Pin;
+                Status(StatusCode.Initializing, "Pairing… enter the PIN shown on the TV");
+                ShowPinNeeded(true);
+                if (_pinReady) SubmitHeldPin(); // typed before the TV showed it
+            }
+            else if (state == 4)
+            {
+                try
+                {
+                    setup.OnM4(msg);
+                }
+                catch (Exception e)
+                {
+                    PairFail(PairText(e));
+                    return;
+                }
+                InBackground("pairing", () => setup.M5(), Write, e => PairFail(PairText(e)));
+            }
+            else if (state == 6)
+            {
+                InBackground("pairing", () => setup.OnM6(msg), creds =>
+                {
+                    Save(creds);
+                    Log("paired");
+                    Reset();
+                    _pairing = false;
+                    _state = State.Idle;
+                    ConnectNow();
+                }, e => PairFail(PairText(e)));
+            }
+            else
+            {
+                PairFail("Pairing failed: unexpected state " + StateText(state));
+            }
+        }
+
+        private void DoSubmitPin(string pin)
+        {
+            _pin = pin ?? "";
+            _pinReady = true;
+            SubmitHeldPin();
+        }
+
+        /// <summary>Sends the held PIN once the Apple TV has asked for one.</summary>
+        private void SubmitHeldPin()
+        {
+            if (_state != State.Pairing || _pairStep != PairStep.Pin) return;
+            string pin = ParsePin(_pin);
+            if (pin == null)
+            {
+                Log("PIN ignored: enter the 4 digits shown on the TV");
+                return;
+            }
+            _pairStep = PairStep.Working;
+            _pin = "";
+            ShowPinNeeded(false);
+            Status(StatusCode.Initializing, "Pairing… working (about 5 s)");
+            var setup = _setup;
+            InBackground("pairing", () => setup.M3(pin), Write, e => PairFail(PairText(e)));
+        }
+
+        /// <summary>Four digits, surrounding whitespace allowed; else null.</summary>
+        private static string ParsePin(string text)
+        {
+            string t = (text ?? "").Trim();
+            if (t.Length != 4) return null;
+            foreach (char c in t)
+            {
+                if (c < '0' || c > '9') return null;
+            }
+            return t;
+        }
+    }
+}
