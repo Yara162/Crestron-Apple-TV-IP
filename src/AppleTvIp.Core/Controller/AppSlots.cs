@@ -110,14 +110,16 @@ namespace AppleTvIp.Core.Controller
         }
 
         /// <summary>
-        /// "-" blanks the slot; otherwise an exact bundle id, else a label, else a case-insensitive
+        /// Text is trimmed; "-" blanks the slot (empty text is ignored); otherwise an exact bundle id, else a label, else a case-insensitive
         /// name (first match in <see cref="Installed"/> order). Unknown text is ignored (false).
         /// </summary>
         public bool Assign(int slot, string text)
         {
             if (slot < 1 || slot > _count || text == null) return false;
+            text = text.Trim();
+            if (text.Length == 0) return false; // SIMPL sends "" at startup: never blank a slot
             string id;
-            if (text == "-" || text == "")
+            if (text == "-")
             {
                 id = "-";
             }

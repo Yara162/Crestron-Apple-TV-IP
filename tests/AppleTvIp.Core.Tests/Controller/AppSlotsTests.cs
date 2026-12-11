@@ -144,4 +144,31 @@ public class AppSlotsTests
         Assert.True(a.Slot(1).Installed);
         Assert.Equal("com.old.style", a.Slot(2).Name);
     }
+
+    [Fact]
+    public void Assign_trims_padding_before_matching()
+    {
+        var a = new AppSlots(2);
+        a.SetList(List);
+        Assert.True(a.Assign(1, "  netflix\r\n"));
+        Assert.Equal("com.netflix.Netflix", a.Slot(1).Id);
+        Assert.True(a.Assign(1, "-\n"));
+        Assert.Equal("-", a.Slot(1).Id);
+        Assert.True(a.Assign(2, "\t com.plexapp.plex\r"));
+        Assert.Equal("com.plexapp.plex", a.Slot(2).Id);
+    }
+
+    [Fact]
+    public void Assign_ignores_empty_and_whitespace_only_text()
+    {
+        var a = new AppSlots(2);
+        a.SetList(List);
+        a.Assign(1, "Netflix");
+        Assert.False(a.Assign(1, ""));
+        Assert.False(a.Assign(1, "   "));
+        Assert.False(a.Assign(1, "\r\n"));
+        Assert.Equal("com.netflix.Netflix", a.Slot(1).Id);
+        Assert.False(a.Assign(2, ""));
+        Assert.Null(a.Slot(2).Id);
+    }
 }
