@@ -214,6 +214,10 @@ namespace AppleTvIp.Core.Codec
             private readonly int _offsetSize, _refSize;
             private readonly ulong _count, _top, _tableOffset;
             private int _depth;
+            // Decoded objects by reference, as plistlib caches them: shared references decode once,
+            // so a hostile file cannot make the work grow exponentially.
+            private readonly Dictionary<ulong, object> _decoded = new Dictionary<ulong, object>();
+            private readonly HashSet<ulong> _inProgress = new HashSet<ulong>();
 
             public Reader(byte[] data)
             {
@@ -270,6 +274,16 @@ namespace AppleTvIp.Core.Codec
             }
 
             private object Read(ulong reference)
+            {
+                if (_decoded.TryGetValue(reference, out object cached)) return cached;
+                if (!_inProgress.Add(reference)) throw new FormatException("bplist: reference cycle");
+                object value = ReadUncached(reference);
+                _inProgress.Remove(reference);
+                _decoded[reference] = value;
+                return value;
+            }
+
+            private object ReadUncached(ulong reference)
             {
                 if (++_depth > MaxDepth) throw new FormatException("bplist: nested too deeply");
                 long pos = OffsetOf(reference);

@@ -89,6 +89,27 @@ public class BplistTests
         Assert.Throws<FormatException>(() => Bplist.Decode(data));
     }
 
+    [Fact(Timeout = 5000)]
+    public async Task Shared_references_decode_in_linear_time()
+    {
+        // Object i is the array [i+1, i+1]; the last is an empty array. Without a cache the work
+        // doubles at every level (2^30 reads for 30 levels).
+        const int levels = 30;
+        var objects = new List<byte[]>();
+        for (int i = 0; i < levels; i++) objects.Add(new byte[] { 0xA2, (byte)(i + 1), (byte)(i + 1) });
+        objects.Add(new byte[] { 0xA0 });
+        var body = new List<byte>("bplist00"u8.ToArray());
+        var offsets = new List<byte>();
+        foreach (var o in objects) { offsets.Add((byte)body.Count); body.AddRange(o); }
+        int tableOffset = body.Count;
+        body.AddRange(offsets);
+        body.AddRange(new byte[] { 0, 0, 0, 0, 0, 0, 1, 1 });
+        body.AddRange(BE((ulong)objects.Count)); body.AddRange(BE(0)); body.AddRange(BE((ulong)tableOffset));
+        var data = body.ToArray();
+        var result = await Task.Run(() => Bplist.Decode(data));
+        Assert.IsType<BplistArray>(result);
+    }
+
     private static byte[] BE(ulong v) { var b = new byte[8]; BinaryPrimitives.WriteUInt64BigEndian(b, v); return b; }
 
     [Fact]
