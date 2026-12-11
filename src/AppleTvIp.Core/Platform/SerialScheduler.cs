@@ -10,6 +10,7 @@ namespace AppleTvIp.Core.Platform
         private readonly ILog _log;
         private readonly BlockingCollection<Action> _queue = new BlockingCollection<Action>();
         private readonly Thread _thread;
+        private readonly ConcurrentDictionary<TimerHandle, bool> _live = new ConcurrentDictionary<TimerHandle, bool>();
 
         public SerialScheduler(ILog log)
         {
@@ -32,13 +33,18 @@ namespace AppleTvIp.Core.Platform
 
         public ICancelable After(TimeSpan delay, Action action)
         {
-            var timer = new TimerHandle();
-            timer.Timer = new Timer(_ =>
+            var handle = new TimerHandle(_live);
+            // Created disarmed so the field is assigned before the callback can possibly run.
+            // _live keeps the timer rooted until it fires or is cancelled.
+            var timer = new Timer(_ =>
             {
-                timer.Timer.Dispose();
+                handle.Cancel();
                 Post(action);
-            }, null, delay, Timeout.InfiniteTimeSpan);
-            return timer;
+            }, null, Timeout.Infinite, Timeout.Infinite);
+            handle.Timer = timer;
+            _live[handle] = true;
+            timer.Change(delay, Timeout.InfiniteTimeSpan);
+            return handle;
         }
 
         public void RunInBackground<T>(Func<T> work, Action<T> done, Action<Exception> failed)
@@ -85,10 +91,19 @@ namespace AppleTvIp.Core.Platform
 
         private sealed class TimerHandle : ICancelable
         {
+            private readonly ConcurrentDictionary<TimerHandle, bool> _live;
+
+            public TimerHandle(ConcurrentDictionary<TimerHandle, bool> live)
+            {
+                _live = live;
+            }
+
             public Timer Timer;
 
             public void Cancel()
             {
+                bool ignored;
+                _live.TryRemove(this, out ignored);
                 Timer.Dispose();
             }
         }

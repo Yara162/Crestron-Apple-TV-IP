@@ -131,4 +131,24 @@ public class SerialSchedulerTests
         Assert.True(done.Wait(Wait));
         Assert.True(log.Has("kaput"));
     }
+
+    [Fact]
+    public void After_with_zero_delay_fires_every_time_without_crashing()
+    {
+        var log = new ListLog();
+        using var scheduler = new SerialScheduler(log);
+        var count = 0;
+        using var done = new ManualResetEventSlim();
+        const int total = 2000;
+        for (var i = 0; i < total; i++)
+        {
+            scheduler.After(TimeSpan.Zero, () =>
+            {
+                if (++count == total) done.Set();
+            });
+        }
+
+        Assert.True(done.Wait(Wait));
+        Assert.Equal(total, count);
+    }
 }
