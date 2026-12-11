@@ -156,7 +156,7 @@ The owner sets up key-based SSH access to the RMC4 for this PC. The builder load
 ## Left to the builder
 
 - Class and file names inside Core, the exact interfaces, and the worker queue implementation.
-- Whether to use `System.Net.Sockets` or Crestron's socket classes (decided by the Phase 0 spike).
-- How BouncyCastle is packaged with the `.clz` (decided by Phase 0).
+- ~~Whether to use `System.Net.Sockets` or Crestron's socket classes~~ Settled by the Phase 0 spike (Dec 11, 2026): `System.Net.Sockets` works on the RMC4 for TCP and for multicast mDNS. See `spike/README.md`.
+- How BouncyCastle is packaged with the `.clz`: the Phase 0 spike showed it loads and runs when shipped inside a `.cpz`; loading from a SIMPL+ module's `.clz` is confirmed with the first Phase 3 program.
 - Text encoding between C# strings and SIMPL+ serials (app names like "Disney+" and non-ASCII titles must display correctly on a panel).
 - SIMPL+ details: `#CATEGORY`, help text, how parameters and string lengths are declared.
