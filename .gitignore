@@ -5,3 +5,4 @@ obj/
 __pycache__/
 *.pyc
 .superpowers/
+.venv-e2e/
