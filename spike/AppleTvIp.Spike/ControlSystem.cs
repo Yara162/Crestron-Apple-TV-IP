@@ -43,6 +43,7 @@ namespace AppleTvIp.Spike
                 Check("3 Ed25519 RFC 8032 test 1", Ed25519Check);
                 Check("4 SRP srptools transcripts", SrpCheck);
                 Check("4b HKDF-SHA512 pyatv hkdf_expand", HkdfCheck);
+                Check("4c SRP ModPow System vs BouncyCastle", SrpModPowCheck);
                 int mdnsPort = 0;
                 Check("6 mDNS _companion-link._tcp", () => Mdns(out mdnsPort));
                 Check("5 TCP connect " + ip + ":49153", () => Tcp(ip, 49153));
@@ -126,6 +127,21 @@ namespace AppleTvIp.Spike
                 slowest = Math.Max(slowest, sw.ElapsedMilliseconds);
             }
             return SrpTranscripts.Length + " transcripts, slowest " + slowest + " ms";
+        }
+
+        // One transcript under each ModPowKind; the same M1 is required from both.
+        private static string SrpModPowCheck()
+        {
+            var t = SrpTranscripts[0];
+            long system = 0, bouncy = 0;
+            foreach (var kind in new[] { ModPowKind.System, ModPowKind.BouncyCastle })
+            {
+                var sw = Stopwatch.StartNew();
+                var c = new SrpClient("Pair-Setup", t[0], Hex.Decode(t[1]), kind);
+                Expect(Hex.Decode(t[4]), c.Process(Hex.Decode(t[3]), Hex.Decode(t[2])));
+                if (kind == ModPowKind.System) system = sw.ElapsedMilliseconds; else bouncy = sw.ElapsedMilliseconds;
+            }
+            return "System " + system + " ms, BouncyCastle " + bouncy + " ms";
         }
 
         // tests/vectors/hkdf.json, first pyatv hkdf_expand vector: runs on the platform's HMACSHA512.

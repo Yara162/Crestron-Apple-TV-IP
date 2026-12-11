@@ -25,6 +25,7 @@ It prints one `PASS`/`FAIL` line per check, with milliseconds:
 3. Ed25519, RFC 8032 test 1 (sign and verify)
 4. SRP-6a, all six srptools transcripts, including leading-zero A and S (the pairing math; PC time: 42 ms each)
 4b. HKDF-SHA512, a pyatv `hkdf_expand` vector (runs on the platform's own HMAC-SHA512)
+4c. SRP ModPow timing, one transcript under `System.Numerics` and under BouncyCastle (check 4 now runs the BouncyCastle default). RMC4 result pending until Task 11
 5. TCP connect to the Apple TV's Companion port 49153 with `System.Net.Sockets` (and the port mDNS reports, if different)
 6. mDNS query for `_companion-link._tcp` to 224.0.0.251:5353 from an ephemeral port, QU bit set, with `System.Net.Sockets`
 7. Write and read back `/user/AppleTV-IP/spike.txt`

@@ -8,5 +8,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="AppleTvIp.Core.Tests" />
+    <InternalsVisibleTo Include="AppleTvIp.Spike" />
   </ItemGroup>
 </Project>

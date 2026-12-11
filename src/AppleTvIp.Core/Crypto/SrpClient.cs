@@ -4,9 +4,13 @@ using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using AppleTvIp.Core.Util;
+using BcBigInteger = Org.BouncyCastle.Math.BigInteger;
 
 namespace AppleTvIp.Core.Crypto
 {
+    /// <summary>Which big-integer library does the modular exponentiation (the rest is shared).</summary>
+    internal enum ModPowKind { System, BouncyCastle }
+
     /// <summary>
     /// SRP-6a client for HomeKit-style pair-setup: RFC 5054 3072-bit group, generator 5, SHA-512.
     /// Byte-for-byte compatible with srptools 1.0.1 as pyatv uses it (ported from src/crypto/srp.lua):
@@ -41,18 +45,24 @@ namespace AppleTvIp.Core.Crypto
         private static readonly BigInteger NInt = BigEndian.FromUnsigned(N);
         private static readonly BigInteger GInt = new BigInteger(5);
 
+        private static readonly BcBigInteger NBc = new BcBigInteger(1, N);
+
+        private readonly ModPowKind _kind;
         private readonly string _username;
         private readonly string _password;
         private readonly BigInteger _a;
         private readonly BigInteger _A;
         private byte[] _m1;
 
-        public SrpClient(string username, string password, byte[] a32)
+        public SrpClient(string username, string password, byte[] a32) : this(username, password, a32, ModPowKind.BouncyCastle) { }
+
+        internal SrpClient(string username, string password, byte[] a32, ModPowKind kind)
         {
+            _kind = kind;
             _username = username;
             _password = password;
             _a = BigEndian.FromUnsigned(a32);
-            _A = BigInteger.ModPow(GInt, _a, NInt);
+            _A = ModPow(GInt, _a);
         }
 
         /// <summary>The 64-byte session key, set by <see cref="Process"/>.</summary>
@@ -72,9 +82,9 @@ namespace AppleTvIp.Core.Crypto
             BigInteger x = BigEndian.FromUnsigned(H(salt, H(Encoding.UTF8.GetBytes(_username + ":" + _password))));
             BigInteger u = BigEndian.FromUnsigned(H(Pad(aMin), Pad(bMin)));
 
-            BigInteger kv = k * BigInteger.ModPow(GInt, x, NInt) % NInt;
+            BigInteger kv = k * ModPow(GInt, x) % NInt;
             BigInteger baseValue = ((b - kv) % NInt + NInt) % NInt;
-            BigInteger s = BigInteger.ModPow(baseValue, _a + u * x, NInt);
+            BigInteger s = ModPow(baseValue, _a + u * x);
 
             SessionKey = H(BigEndian.ToUnsigned(s));
             byte[] hN = H(N), hG = H(G);
@@ -93,6 +103,14 @@ namespace AppleTvIp.Core.Crypto
             int diff = 0;
             for (int i = 0; i < expected.Length; i++) diff |= expected[i] ^ m2[i];
             return diff == 0;
+        }
+
+        // base and exponent are non-negative; the modulus is always N.
+        private BigInteger ModPow(BigInteger value, BigInteger exponent)
+        {
+            if (_kind == ModPowKind.System) return BigInteger.ModPow(value, exponent, NInt);
+            var r = new BcBigInteger(1, BigEndian.ToUnsigned(value)).ModPow(new BcBigInteger(1, BigEndian.ToUnsigned(exponent)), NBc);
+            return BigEndian.FromUnsigned(r.ToByteArrayUnsigned());
         }
 
         private static byte[] Pad(byte[] s) => BigEndian.ToUnsigned(BigEndian.FromUnsigned(s), Width);

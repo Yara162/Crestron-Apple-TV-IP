@@ -25,6 +25,19 @@ public class SrpClientTests
         Assert.True(c.VerifyServer(Vectors.Bytes(v, "M2")));
     }
 
+    [Theory, MemberData(nameof(Transcripts))]
+    public void Bouncy_and_system_modpow_agree(JsonElement v)
+    {
+        foreach (var kind in new[] { ModPowKind.System, ModPowKind.BouncyCastle })
+        {
+            var c = new SrpClient("Pair-Setup", v.GetProperty("pin").GetString(), Vectors.Bytes(v, "a"), kind);
+            Assert.Equal(Vectors.Bytes(v, "A"), c.PublicKey());
+            Assert.Equal(Vectors.Bytes(v, "M1"), c.Process(Vectors.Bytes(v, "B"), Vectors.Bytes(v, "salt")));
+            Assert.Equal(Vectors.Bytes(v, "K"), c.SessionKey);
+            Assert.True(c.VerifyServer(Vectors.Bytes(v, "M2")));
+        }
+    }
+
     private static readonly JsonElement First = Vectors.Load("srp")[0];
 
     [Fact]
@@ -54,6 +67,20 @@ public class SrpClientTests
         Assert.Null(c.Process(new byte[384], salt));
         Assert.Null(c.Process(SrpClient.N, salt));
         Assert.Null(c.Process(Enumerable.Repeat((byte)0xFF, 384).ToArray(), salt));
+    }
+
+    [Fact]
+    public void Time_both_modpow_kinds()
+    {
+        foreach (var kind in new[] { ModPowKind.System, ModPowKind.BouncyCastle })
+        {
+            var sw = Stopwatch.StartNew();
+            var c = new SrpClient("Pair-Setup", First.GetProperty("pin").GetString(), Vectors.Bytes(First, "a"), kind);
+            var m1 = c.Process(Vectors.Bytes(First, "B"), Vectors.Bytes(First, "salt"));
+            sw.Stop();
+            _out.WriteLine($"SRP setup + process, {kind}: {sw.ElapsedMilliseconds} ms");
+            Assert.Equal(Vectors.Bytes(First, "M1"), m1);
+        }
     }
 
     [Fact]
