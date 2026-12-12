@@ -151,4 +151,19 @@ public class SerialSchedulerTests
         Assert.True(done.Wait(Wait));
         Assert.Equal(total, count);
     }
+
+    private sealed class ThrowingLog : ILog
+    {
+        public void Debug(string message) => throw new InvalidOperationException("log failed");
+    }
+
+    [Fact]
+    public void A_throwing_action_and_a_throwing_log_do_not_stop_the_queue()
+    {
+        using var scheduler = new SerialScheduler(new ThrowingLog());
+        using var done = new ManualResetEventSlim();
+        scheduler.Post(() => throw new InvalidOperationException("boom"));
+        scheduler.Post(done.Set);
+        Assert.True(done.Wait(Wait));
+    }
 }

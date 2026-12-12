@@ -83,7 +83,14 @@ namespace AppleTvIp.Core.Controller
         private void SessionReady()
         {
             _state = State.Ready;
-            _attempt = 0;
+            _unstable = true;
+            // Only a session that stays up for 30 s resets the backoff (a drop bumps the generation).
+            After(TimeSpan.FromSeconds(30), "stable", () =>
+            {
+                if (_state != State.Ready) return;
+                _attempt = 0;
+                _unstable = false;
+            });
             Status(StatusCode.Ok, "Connected");
             ShowConnected(true);
             FetchApps();

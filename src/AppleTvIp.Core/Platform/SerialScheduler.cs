@@ -84,7 +84,14 @@ namespace AppleTvIp.Core.Platform
                 }
                 catch (Exception ex)
                 {
-                    _log.Debug("scheduler: task failed: " + ex.Message);
+                    try
+                    {
+                        _log.Debug("scheduler: task failed: " + ex);
+                    }
+                    catch
+                    {
+                        // A failing log must not kill the drain thread (it would end the process).
+                    }
                 }
             }
         }

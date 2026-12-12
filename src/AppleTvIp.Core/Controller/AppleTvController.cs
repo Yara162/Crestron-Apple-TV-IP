@@ -43,6 +43,7 @@ namespace AppleTvIp.Core.Controller
 
         private State _state = State.Idle;
         private int _attempt;
+        private bool _unstable; // Ready for less than 30 s so far
         private int _generation;
         private bool _running;
         private int _runId;
@@ -362,6 +363,7 @@ namespace AppleTvIp.Core.Controller
         private void Reset()
         {
             _generation++;
+            _unstable = false;
             CloseSocket();
             _session = null;
             _setup = null;
@@ -373,6 +375,7 @@ namespace AppleTvIp.Core.Controller
         private void Fail(string reason, bool retry)
         {
             Log("failure: " + reason);
+            if (_unstable) Log("dropped within 30 s of connecting - is another controller using the same pairing?");
             Reset();
             _state = State.Idle;
             if (retry) ScheduleRetry(reason);

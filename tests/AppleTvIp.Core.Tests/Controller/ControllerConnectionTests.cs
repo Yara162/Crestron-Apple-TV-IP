@@ -624,4 +624,54 @@ public class ControllerConnectionTests
         h.DiscoverConnectAndPump();
         Assert.Equal("Connected", h.View.StatusText);
     }
+
+    [Fact]
+    public void A_pair_verify_reply_that_never_comes_times_out_and_retries()
+    {
+        var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format());
+        h.Start();
+        h.AnswerDiscovery();
+        h.Accept(); // M1 written, no M2 delivered
+        Assert.Equal("Connecting…", h.View.StatusText);
+        h.Advance(9.9);
+        Assert.Equal("Connecting…", h.View.StatusText);
+        h.Advance(0.1);
+        Assert.Equal("Connection lost, retrying in 2s", h.View.StatusText);
+        Assert.True(h.Log.Has("pair-verify timed out"));
+        int before = h.Udp.Sent.Count;
+        h.Advance(2);
+        Assert.Equal(before + 1, h.Udp.Sent.Count);
+    }
+
+    private static void Reconnect(ControllerHarness h, double afterSeconds)
+    {
+        h.Advance(afterSeconds);
+        h.AnswerDiscovery();
+        h.Accept();
+        h.Pump();
+        Assert.Equal("Connected", h.View.StatusText);
+    }
+
+    [Fact]
+    public void Quick_drops_back_off_and_a_stable_session_resets_the_backoff()
+    {
+        var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format());
+        h.Start();
+        h.DiscoverConnectAndPump();
+        Assert.Equal("Connected", h.View.StatusText);
+
+        foreach (var delay in new[] { 2, 4, 8, 30 })
+        {
+            h.Connection.Drop("closed by peer");
+            h.Run();
+            Assert.Equal("Connection lost, retrying in " + delay + "s", h.View.StatusText);
+            Reconnect(h, delay);
+        }
+        Assert.True(h.Log.Has("within 30 s of connecting"));
+
+        h.Advance(31);
+        h.Connection.Drop("closed by peer");
+        h.Run();
+        Assert.Equal("Connection lost, retrying in 2s", h.View.StatusText);
+    }
 }

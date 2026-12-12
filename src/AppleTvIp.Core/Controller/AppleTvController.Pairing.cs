@@ -36,6 +36,10 @@ namespace AppleTvIp.Core.Controller
                 return;
             }
             Write(m1);
+            After(RequestTimeout, "pair-verify timeout", () =>
+            {
+                if (_state == State.Verifying) Fail("pair-verify timed out", true);
+            });
         }
 
         private void VerifyFrame(byte type, byte[] payload)
