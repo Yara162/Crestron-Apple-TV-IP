@@ -93,3 +93,14 @@ Checks 5 and 5b failed again for the spike's own reason: it tries port 49153 and
 - A dropped connection retried after 2 s and reconnected.
 - Finding: the Apple TV keeps one session per pairing. Two clients with the same credentials knock each other off every couple of seconds, so the same credential string must not be used by two modules.
 
+## Now Playing on the Living room Apple TV (Dec 11, 2026)
+
+`tools/AppleTvIp.Cli --ip 10.0.5.118 --now-playing` from the PC:
+
+- Two-step pairing: `Pairing… enter PIN 1 of 2` → PIN typed → Companion paired (0.15 s) → `Pairing… starting step 2 of 2` → AirPlay control link on port 7000 → `Pairing… enter PIN 2 of 2` → PIN typed → AirPlay paired (0.13 s); both credential files saved.
+- The remote reconnected, then the AirPlay session (pair-verify, events link, data link, MRP startup) was ready about 0.1 s later; Now Playing status `Connected`.
+- Now Playing showed *Severance* in the TV app: `Playing 12:49/42:41`, the position advancing each second.
+- `np seek 780` jumped to 13:00; `np play` paused (`Paused`) and resumed.
+- Restart: both pairings reused without a PIN; the remote `Connected` 0.7 s after start, Now Playing `Connected` 0.09 s later, showing the episode at once.
+- Observed: while paused, the position showed 13:00 (the last position the Apple TV reported, at the seek) rather than about 13:21; the Apple TV appears not to send a fresh elapsed time on pause.
+
