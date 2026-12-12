@@ -70,9 +70,9 @@ The module saves its files on the processor, in `/user/AppleTV-IP/` (this exact 
 | `<key>-airplay.txt` | The AirPlay pairing (pyatv form). |
 | `<key>-apps.txt` | The app slot choices. |
 
-`<key>` is the IP address if one is set, else the device name, else `default`. Characters other than A-Z, a-z, 0-9, `_` and `-` become `_` (so `192.168.1.20` is stored as `192_168_1_20`).
+`<key>` is the IP address if one is set, else the device name, else `default`. With both blank, the module takes the first Apple TV it finds and uses `default`, so use that only where there is one Apple TV. Characters other than A-Z, a-z, 0-9, `_` and `-` become `_` (so `192.168.1.20` is stored as `192_168_1_20`).
 
-After a program load or a reboot, the module reads the pairing back and reconnects without a PIN, in about half a second. **Unpair** forgets the pairing; the Apple TV also lists it under Settings > Remotes and Devices, where it can be removed.
+After a program load or a reboot, the module reads the pairing back and reconnects without a PIN, usually within a few seconds. **Unpair** forgets the pairing; the Apple TV also lists it under Settings > Remotes and Devices, where it can be removed.
 
 ## Apps
 
@@ -105,7 +105,7 @@ After a program load or a reboot, the module reads the pairing back and reconnec
 | `Status$` | Code | Meaning |
 | --- | --- | --- |
 | Connected | 0 | Ready; the remote keys work. |
-| Starting... / Discovering... / Connecting... | 5 | Finding or connecting to the Apple TV. Connecting takes about half a second. |
+| Starting... / Discovering... / Connecting... | 5 | Finding or connecting to the Apple TV. Connecting usually takes a few seconds. |
 | Not paired | 1 | Pulse `Pair`. |
 | Pair required | 1 | The Apple TV no longer accepts the saved pairing (unpaired on the TV, or a different Apple TV). Pulse `Pair`. |
 | Credentials invalid | 1 | `Credentials$` does not hold a valid pairing. |
@@ -116,6 +116,8 @@ After a program load or a reboot, the module reads the pairing back and reconnec
 | Apple TV not found | 3 | Check `Device_Name` or `IP_Address`, and that the Apple TV is on and on the same network. The module keeps looking. |
 
 Codes: 0 OK, 1 Compromised, 2 Fault, 3 Not present, 4 Missing, 5 Initializing.
+
+Other texts may appear: when pairing or connecting fails the module shows the error's own text (for example "Apple TV refused pairing (error N)", "SRP failed"). Failures while pairing show with code 2; a failure while checking the saved pairing shows with code 1. `NP_Status$` can likewise show the raw reason an AirPlay connection closed.
 
 `NP_Status$` (with Now_Playing On): **Connected**, **Connecting...**, **Waiting for the remote connection**, **Waiting for the Apple TV**, **Pair to enable Now Playing**, **Pair required** (the AirPlay pairing was removed on the Apple TV: pulse `Pair`), **Lost, retrying in Ns** (it reconnects on its own), **AirPlay credentials invalid**, and **Pairing failed: ...**.
 

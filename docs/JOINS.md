@@ -9,14 +9,15 @@ Conventions:
 - Analog outputs are clamped to 0-65535.
 - Text reaches SIMPL as 8-bit strings of at most 255 characters. The module maps "…" to "...", curly quotes to straight quotes, en and em dashes to "-", and any other character outside Latin-1 to "?". Latin-1 characters such as é and ü pass unchanged.
 - Strings are blank when unknown.
+- A string output longer than 255 characters is cut to 252 characters plus "...". The credential outputs are never cut.
 - `Now_Playing` off means every `NP_` output stays blank, 0 or low, and the `NP_` inputs do nothing.
 
 ## Parameters
 
 | Parameter | Type | Meaning |
 | --- | --- | --- |
-| `IP_Address` | string | The Apple TV's address. Blank: find the Apple TV by `Device_Name` over mDNS. Recommended, with a DHCP reservation. |
-| `Device_Name` | string | The name shown in Settings > General > About > Name (capitals don't matter). Used when `IP_Address` is blank. With an IP address the module reports the name it finds on `Device_Name_Out$`. |
+| `IP_Address` | string (64) | The Apple TV's address. Blank: find the Apple TV by `Device_Name` over mDNS. Recommended, with a DHCP reservation. |
+| `Device_Name` | string (64) | The name shown in Settings > General > About > Name (capitals don't matter). Used when `IP_Address` is blank. With an IP address the module reports the name it finds on `Device_Name_Out$`. With both `IP_Address` and `Device_Name` blank, the module takes the first Apple TV it finds, and its files are stored under the key `default` (see SETUP.md); fine for a network with one Apple TV, not otherwise. |
 | `Now_Playing` | Off / On (default Off) | On: pairing has two steps (remote, then AirPlay) and the module reads and controls what is playing over AirPlay 2. |
 | `Debug` | Off / On (default Off) | On: the module logs what it is doing to the processor console. |
 
@@ -47,9 +48,9 @@ A constant wired to `Credentials$` or `AirPlay_Credentials$` is applied again at
 
 | `Status$` | `Status_Code` | Meaning |
 | --- | --- | --- |
-| Starting... | 5 | The module has started; it connects half a second later. |
+| Starting... | 5 | The module has started; it connects shortly after. |
 | Discovering... | 5 | Finding the Apple TV on the network. |
-| Connecting... | 5 | Connecting to the Apple TV (about half a second). |
+| Connecting... | 5 | Connecting to the Apple TV (usually within a few seconds). |
 | Connected | 0 | Ready; the remote keys work. |
 | Not paired | 1 | Press `Pair`. |
 | Pair required | 1 | The Apple TV no longer accepts the saved pairing. Press `Pair`. |
@@ -122,14 +123,14 @@ Only active with `Now_Playing` on. The `NP_` transport inputs are sent over AirP
 | --- | --- | --- | --- |
 | `NP_Play_Pause` | in | digital | Play or pause. |
 | `NP_Previous`, `NP_Next` | in | digital | Previous and next item. |
-| `NP_Repeat` | in | digital | Cycle repeat: off, one, all. |
+| `NP_Repeat` | in | digital | Cycle repeat: off, then all, then one, then off again. `NP_Repeat_State` reads 0, 2, 1, 0. |
 | `NP_Shuffle` | in | digital | Toggle shuffle. |
 | `NP_Seek` | in | analog | Seek to this many seconds. Works where the app allows seeking. |
 | `NP_Seek_Progress` | in | analog | Seek to this point on a 0-65535 scale (same scale as `NP_Progress`, so a panel slider can drive it directly). |
 | `NP_Connected` | out | digital | High when the AirPlay connection is ready. |
 | `NP_Status$` | out | string | Now Playing connection status; see below. |
 | `NP_App$` | out | string | The app playing. |
-| `NP_Title$`, `NP_Artist$`, `NP_Album$`, `NP_Genre$` | out | string | What is playing. Apps that share little (Netflix sends only a play state) leave some blank. |
+| `NP_Title$`, `NP_Artist$`, `NP_Album$`, `NP_Genre$` | out | string | What is playing. `NP_Artist$` shows the series name when there is no artist. Apps that share little (Netflix sends only a play state) leave some blank. |
 | `NP_State$` | out | string | Playing, Paused, Stopped, Loading, Seeking, or Idle (an app is open, nothing is playing). Blank when nothing is known. |
 | `NP_Playing` | out | digital | High while playing. |
 | `NP_Position`, `NP_Duration` | out | analog | Seconds. Clamped to 65535. |
@@ -137,6 +138,8 @@ Only active with `Now_Playing` on. The `NP_` transport inputs are sent over AirP
 | `NP_Progress` | out | analog | 0-65535 over the duration (for a gauge). |
 | `NP_Repeat_State` | out | analog | 0 off, 1 one, 2 all. |
 | `NP_Shuffle_On` | out | digital | High while shuffle is on (shuffling albums or songs). |
+
+Other texts may appear: the module shows an error's own text when pairing or connecting fails (for example "Apple TV refused pairing (error N)" or "SRP failed"). Failures while pairing show with code 2; a failure while checking the saved pairing at connect shows with code 1. Treat an unlisted text with code 1 or 2 as a failure and read it for the reason.
 
 ### `NP_Status$` texts
 
