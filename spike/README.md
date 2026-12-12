@@ -67,3 +67,29 @@ PASS 7 file under /user/ (1 ms) user/AppleTV-IP/spike.txt
 
 - **Living room Apple TV (the test unit) was never tried on its real port.** A proper mDNS decode afterwards showed it is `AppleTV14,1` (the A2737 from the Q-SYS tests) at 10.0.5.118 with Companion on port **49437**; 49153 is the Bedroom Apple TV's (`AppleTV6,2`) and 51353 was the iPad's. The spike took the SRV port from whichever device answered last. TCP itself works on the RMC4 (the Bedroom Apple TV connected); Phase 2's mDNS code reads the port per device, and its first hardware run connects to the Living room Apple TV.
 - **The file went to a relative path.** `Directory.GetApplicationRootDirectory()` returned an empty string, so `spike.txt` was written to `user/AppleTV-IP/` relative to the program's working directory, not necessarily `/user/AppleTV-IP/`. Phase 3 must find the right absolute path for files that survive program loads, and check it over SFTP.
+
+## Phase 2 re-run (Dec 11, 2026): SRP on BouncyCastle
+
+Same RMC4, check `4c` added (one srptools transcript under each ModPow implementation). Run twice; second pass (warm):
+
+```
+PASS 4  SRP srptools transcripts (22260 ms) 6 transcripts, slowest 3726 ms     (BouncyCastle default)
+PASS 4c SRP ModPow System vs BouncyCastle (8648 ms) System 4912 ms, BouncyCastle 3735 ms
+```
+
+BouncyCastle is about 25 % faster than `System.Numerics` on the RMC4 (on the PC it was about 5x on .NET Framework). One pairing step is about 3.7 s, so a one-step pairing takes about 4 s and the two-step Now Playing pairing (Phase 4) about 8 s; it runs on a background thread. Further speed-up (for example a fixed-base table for g^x) is possible later if wanted.
+
+Checks 5 and 5b failed again for the spike's own reason: it tries port 49153 and the SRV port of whichever device answered last (here the iPad's 51495), not the Living room Apple TV's 49437. The controller reads each device's own port; see Phase 2 below.
+
+## Phase 2 hardware checks from the PC (Dec 11, 2026)
+
+`tools/AppleTvIp.Cli` against the Living room Apple TV (AppleTV14,1, 10.0.5.118, Companion port 49437):
+
+- Discovery by IP, PIN pairing (0.34 s on the PC), `Connected` about 0.4 s later; the Apple TV lists **Apple TV to Crestron IP Plugin** under Settings > Remotes and Devices.
+- 106 installed apps read; slots pre-filled priority-first (TV, YouTube, Netflix, Plex, Disney+, ...); opening TV and Disney+ from their slots worked; the availability flags follow playback.
+- Typing reached an open search field; the keyboard went inactive when the field closed.
+- Restart: connected from the saved pairing without a PIN.
+- Discovery by name only (no IP): a multicast query found it and connected.
+- A dropped connection retried after 2 s and reconnected.
+- Finding: the Apple TV keeps one session per pairing. Two clients with the same credentials knock each other off every couple of seconds, so the same credential string must not be used by two modules.
+
