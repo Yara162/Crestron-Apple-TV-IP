@@ -1,3 +1,4 @@
+using AppleTvIp.Core.AirPlay;
 using AppleTvIp.Core.Codec;
 using AppleTvIp.Core.Companion;
 using AppleTvIp.Core.Controller;
@@ -193,9 +194,14 @@ internal sealed class ControllerHarness
     private readonly Dictionary<FakeTcpConnection, AppleTvPeer> _peers = new();
     private readonly Dictionary<FakeTcpConnection, int> _consumed = new();
 
+    /// <summary>Unix time (seconds) when the scheduler's clock reads zero.</summary>
+    public const double UnixBase = 1_765_400_000;
+
     /// <param name="wrapScheduler">Optionally wraps the scheduler the controller gets (for fault injection).</param>
+    /// <param name="nowPlaying">The Now Playing option: AirPlay sessions are <see cref="FakeAirPlaySession"/>s.</param>
+    /// <param name="savedAirPlayCredentials">Put in the AirPlay credential file before the start.</param>
     public ControllerHarness(string ipAddress = "", string deviceName = "Living Room", string savedCredentials = null,
-        Func<ManualScheduler, IScheduler> wrapScheduler = null)
+        Func<ManualScheduler, IScheduler> wrapScheduler = null, bool nowPlaying = false, string savedAirPlayCredentials = null)
     {
         Scheduler = new ManualScheduler();
         Tcp = new FakeTcpConnector(Scheduler);
@@ -203,17 +209,37 @@ internal sealed class ControllerHarness
         Files = new MemoryFileStore();
         Log = new ListLog();
         View = new RecordingView();
-        Options = new ControllerOptions { IpAddress = ipAddress, DeviceName = deviceName };
+        Options = new ControllerOptions { IpAddress = ipAddress, DeviceName = deviceName, NowPlaying = nowPlaying };
         if (savedCredentials != null)
         {
             Files.Files[StorageKey + ".txt"] = savedCredentials;
+        }
+        if (savedAirPlayCredentials != null)
+        {
+            Files.Files[StorageKey + "-airplay.txt"] = savedAirPlayCredentials;
         }
         Controller = new AppleTvController(Options, new PlatformServices
         {
             Scheduler = wrapScheduler != null ? wrapScheduler(Scheduler) : Scheduler,
             Tcp = Tcp, Udp = Udp, Files = Files, Log = Log, Random = new SecureRandomSource(),
+            UnixNow = () => UnixNow,
         }, View);
+        Controller.AirPlaySessionFactory = (options, events) =>
+        {
+            var session = new FakeAirPlaySession(options, events);
+            AirPlaySessions.Add(session);
+            return session;
+        };
     }
+
+    /// <summary>The controller's clock: <see cref="UnixBase"/> plus the scheduler's time.</summary>
+    public double UnixNow => UnixBase + Scheduler.Now.TotalSeconds;
+
+    /// <summary>Every AirPlay session the controller made, in order.</summary>
+    public List<FakeAirPlaySession> AirPlaySessions { get; } = new();
+
+    /// <summary>The newest AirPlay session (null if none).</summary>
+    public FakeAirPlaySession AirPlay => AirPlaySessions.LastOrDefault();
 
     public ManualScheduler Scheduler { get; }
     public FakeTcpConnector Tcp { get; }
@@ -336,9 +362,13 @@ internal sealed class ControllerHarness
 
     /// <summary>A controller in session with the fake Apple TV.</summary>
     /// <param name="pair">Pair with a PIN first (slower: SRP); otherwise start from saved credentials.</param>
-    public static ControllerHarness Connected(bool pair = false, string ipAddress = "", string deviceName = "Living Room")
+    /// <param name="nowPlaying">The Now Playing option.</param>
+    /// <param name="airPlayCredentials">Saved AirPlay credentials (with <paramref name="nowPlaying"/>).</param>
+    public static ControllerHarness Connected(bool pair = false, string ipAddress = "", string deviceName = "Living Room",
+        bool nowPlaying = false, string airPlayCredentials = null)
     {
-        var h = new ControllerHarness(ipAddress, deviceName, pair ? null : FakeAppleTvSide.Creds().Format());
+        var h = new ControllerHarness(ipAddress, deviceName, pair ? null : FakeAppleTvSide.Creds().Format(),
+            nowPlaying: nowPlaying, savedAirPlayCredentials: airPlayCredentials);
         h.Start();
         if (pair)
         {
@@ -351,6 +381,101 @@ internal sealed class ControllerHarness
         Assert.Equal("Connected", h.View.StatusText);
         Assert.True(h.View.IsConnected);
         return h;
+    }
+}
+
+/// <summary>
+/// The controller's AirPlay session, as a test double: records what the controller asks of it, and
+/// raises the session events when the test calls <see cref="ShowPin"/>, <see cref="Paired"/>,
+/// <see cref="Ready"/>, <see cref="Show"/> or <see cref="Drop"/>.
+/// </summary>
+internal sealed class FakeAirPlaySession : IAirPlaySession
+{
+    public FakeAirPlaySession(AirPlayOptions options, IAirPlayEvents events)
+    {
+        Options = options;
+        Events = events;
+    }
+
+    public AirPlayOptions Options { get; }
+    public IAirPlayEvents Events { get; }
+    public AirPlayState State { get; private set; } = AirPlayState.Idle;
+    public List<string> Calls { get; } = new();
+    public List<byte[]> Sent { get; } = new();
+    public Credentials ConnectedWith { get; private set; }
+    public string PinGiven { get; private set; }
+    public bool Closed => Calls.Contains("Close");
+
+    public void Pair()
+    {
+        Calls.Add("Pair");
+        State = AirPlayState.Pairing;
+    }
+
+    public bool Pin(string pin)
+    {
+        Calls.Add("Pin");
+        if (State != AirPlayState.Pin)
+        {
+            return false;
+        }
+        PinGiven = pin;
+        State = AirPlayState.Pairing;
+        return true;
+    }
+
+    public void Connect(Credentials creds)
+    {
+        Calls.Add("Connect");
+        ConnectedWith = creds;
+        State = AirPlayState.Verifying;
+    }
+
+    public void Close()
+    {
+        Calls.Add("Close");
+        if (State != AirPlayState.Idle)
+        {
+            State = AirPlayState.Closed;
+        }
+    }
+
+    public bool Send(byte[] protobuf)
+    {
+        if (State != AirPlayState.Ready)
+        {
+            return false;
+        }
+        Sent.Add(protobuf);
+        return true;
+    }
+
+    /// <summary>pair-setup M2 arrived: the TV shows PIN 2.</summary>
+    public void ShowPin()
+    {
+        State = AirPlayState.Pin;
+        Events.OnPin();
+    }
+
+    public void Paired(Credentials creds)
+    {
+        State = AirPlayState.Paired;
+        Events.OnPaired(creds);
+    }
+
+    public void Ready()
+    {
+        State = AirPlayState.Ready;
+        Events.OnReady();
+    }
+
+    public void Show(NowPlaying np) => Events.OnNowPlaying(np);
+
+    /// <summary>The session fails or is lost (as AirPlayConnection does: closed first, then the event).</summary>
+    public void Drop(string reason, bool retry)
+    {
+        State = AirPlayState.Closed;
+        Events.OnClosed(reason, retry);
     }
 }
 

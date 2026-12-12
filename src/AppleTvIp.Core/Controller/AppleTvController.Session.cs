@@ -94,6 +94,7 @@ namespace AppleTvIp.Core.Controller
             Status(StatusCode.Ok, "Connected");
             ShowConnected(true);
             FetchApps();
+            NpStart();
         }
 
         private void SessionFrame(byte type, byte[] header, byte[] payload)

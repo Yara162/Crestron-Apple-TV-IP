@@ -9,5 +9,9 @@ namespace AppleTvIp.Core.Controller
         public string DeviceName = "";
         public int AppSlots = 50;
         public int MdnsPort = 5353;
+        /// <summary>Now Playing over AirPlay 2: pairing takes two PINs, and an AirPlay session runs beside Companion.</summary>
+        public bool NowPlaying;
+        /// <summary>The Apple TV's AirPlay port (settable for tests).</summary>
+        public int AirPlayPort = AirPlay.AirPlayConnection.DefaultPort;
     }
 }

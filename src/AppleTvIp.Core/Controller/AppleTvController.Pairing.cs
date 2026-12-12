@@ -221,7 +221,9 @@ namespace AppleTvIp.Core.Controller
                     return;
                 }
                 _pairStep = PairStep.Pin;
-                Status(StatusCode.Initializing, "Pairing… enter the PIN shown on the TV");
+                Status(StatusCode.Initializing, _nowPlaying
+                    ? "Pairing… enter PIN 1 of 2 shown on the TV"
+                    : "Pairing… enter the PIN shown on the TV");
                 ShowPinNeeded(true);
                 After(PinTimeout, "PIN timeout", () =>
                 {
@@ -250,6 +252,11 @@ namespace AppleTvIp.Core.Controller
                 {
                     Save(creds);
                     Log("paired");
+                    if (_nowPlaying)
+                    {
+                        PairAirPlay(); // step 2 of 2
+                        return;
+                    }
                     _state = State.Idle;
                     ConnectNow(); // ends the pairing and resets
                 }, e => PairFail(PairText(e)));
@@ -270,6 +277,11 @@ namespace AppleTvIp.Core.Controller
         /// <summary>Sends the held PIN once the Apple TV has asked for one.</summary>
         private void SubmitHeldPin()
         {
+            if (_state == State.PairingAirPlay)
+            {
+                SubmitAirPlayPin();
+                return;
+            }
             if (_state != State.Pairing || _pairStep != PairStep.Pin) return;
             string pin = ParsePin(_pin);
             if (pin == null)

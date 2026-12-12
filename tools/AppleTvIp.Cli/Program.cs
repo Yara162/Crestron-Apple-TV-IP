@@ -47,6 +47,12 @@ internal static class Program
             lock (Gate) Installed = names.ToArray();
             Out($"InstalledApps({names.Count}): " + string.Join(", ", names));
         }
+
+        public void AirPlayCredentials(string text) => Out($"AirPlayCredentials({(text.Length == 0 ? "\"\"" : "<" + text.Length + " chars>")})");
+        public void NowPlayingConnected(bool on) => Out($"NowPlayingConnected({on})");
+        public void NowPlayingStatus(string text) => Out($"NowPlayingStatus(\"{text}\")");
+        public void NowPlaying(NowPlayingView v) =>
+            Out($"NowPlaying({v.State} \"{v.Title}\" {v.PositionText}/{v.DurationText})");
     }
 
     private const string Help =

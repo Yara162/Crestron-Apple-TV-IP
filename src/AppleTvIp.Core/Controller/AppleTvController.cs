@@ -13,7 +13,9 @@ namespace AppleTvIp.Core.Controller
     /// pair-verify, pair-setup, connect and retry); the partial files hold one concern each.
     /// <para>
     /// States: idle → discovering → connecting → verifying → starting → ready. Pairing is a separate
-    /// path started by <see cref="Pair"/>. Every public method posts onto the scheduler and returns
+    /// path started by <see cref="Pair"/>; with <see cref="ControllerOptions.NowPlaying"/> on it has a
+    /// second step (PairingAirPlay, PIN 2 of 2) and an AirPlay session runs beside Companion while
+    /// it is ready (AppleTvController.NowPlaying.cs). Every public method posts onto the scheduler and returns
     /// at once, so callers may be on any thread; all state lives on the scheduler thread. A
     /// generation counter, bumped on every reset, makes stale timer, socket and background
     /// callbacks do nothing. Every callback runs guarded: an exception becomes a logged failure
@@ -29,7 +31,8 @@ namespace AppleTvIp.Core.Controller
         private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
         private static readonly TimeSpan StartupDelay = TimeSpan.FromSeconds(0.5);
 
-        private enum State { Idle, Discovering, Connecting, Verifying, Starting, Ready, Pairing }
+        /// <summary>Pairing: pair-setup (step 1 of 2 with Now Playing on). PairingAirPlay: step 2 of 2.</summary>
+        private enum State { Idle, Discovering, Connecting, Verifying, Starting, Ready, Pairing, PairingAirPlay }
 
         private readonly IScheduler _scheduler;
         private readonly ITcpConnector _tcp;
@@ -68,6 +71,10 @@ namespace AppleTvIp.Core.Controller
             _mdnsPort = options.MdnsPort;
             _appCount = Math.Max(0, options.AppSlots);
             _slots = new AppSlots(_appCount);
+            _nowPlaying = options.NowPlaying;
+            _airPlayPort = options.AirPlayPort;
+            _unixNow = platform.UnixNow ?? SystemUnixNow;
+            AirPlaySessionFactory = (o, events) => new AirPlay.AirPlayConnection(o, platform, events);
         }
 
         // ------------------------------------------------------------ inputs
@@ -99,6 +106,7 @@ namespace AppleTvIp.Core.Controller
             LoadSlots(); // saved names show before the Apple TV's list arrives
             Status(StatusCode.Initializing, "Starting…");
             if (_deviceName != "") ToView("DeviceName", v => v.DeviceName(_deviceName));
+            NpShowInitial();
             // Not if Pair was pressed in the meantime: that would cut the pairing off.
             _scheduler.After(StartupDelay, () =>
             {
@@ -133,6 +141,7 @@ namespace AppleTvIp.Core.Controller
                 Log("Pair ignored: not started");
                 return;
             }
+            _npPairError = null;
             StartPairing();
         }
 
@@ -142,6 +151,7 @@ namespace AppleTvIp.Core.Controller
             EndPairing();
             Reset();
             Save(null);
+            NpUnpair();
             _state = State.Idle;
             Status(StatusCode.Compromised, "Not paired");
         }
@@ -249,6 +259,7 @@ namespace AppleTvIp.Core.Controller
         {
             Log(what + " failed: " + e.GetType().Name + ": " + e.Message);
             if (_state == State.Pairing) PairFail("Pairing failed: " + e.Message);
+            else if (_state == State.PairingAirPlay) StepTwoFailed(what + " failed: " + e.Message);
             else if (_state != State.Idle)
             {
                 EndPairing(); // e.g. during pairing's discovery: drop back to a normal reconnect
@@ -374,6 +385,7 @@ namespace AppleTvIp.Core.Controller
             _verify = null;
             ClearFeedback();
             ShowPinNeeded(false);
+            NpStop();
         }
 
         private void Fail(string reason, bool retry)
