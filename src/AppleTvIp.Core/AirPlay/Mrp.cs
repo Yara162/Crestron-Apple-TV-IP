@@ -129,9 +129,9 @@ namespace AppleTvIp.Core.AirPlay
             try
             {
                 long? t = Protobuf.Int(Protobuf.Decode(raw), 1);
-                return t.HasValue ? (int?)t.Value : null;
+                return t.HasValue && t.Value >= 0 && t.Value <= int.MaxValue ? (int?)t.Value : null;
             }
-            catch (Exception) { return null; }
+            catch (FormatException) { return null; }
         }
 
         /// <summary>pyatv MrpMetadata.position: elapsed time advanced by the playback rate since the timestamp, while playing.</summary>

@@ -102,35 +102,30 @@ namespace AppleTvIp.Core.AirPlay
             return list;
         }
 
-        /// <summary>True if the message is one the model follows. Never throws.</summary>
+        /// <summary>True if the message is one the model follows. Malformed input returns false.</summary>
         public bool Handle(byte[] raw)
         {
-            try
+            if (raw == null) return false;
+            ProtoFields f;
+            try { f = Protobuf.Decode(raw); }
+            catch (FormatException) { return false; }
+            long? type = Protobuf.Int(f, 1);
+            if (!type.HasValue || type.Value < 0 || type.Value > int.MaxValue) return false;
+            int t = (int)type.Value;
+            switch (t)
             {
-                if (raw == null) return false;
-                var f = Protobuf.Decode(raw);
-                long? type = Protobuf.Int(f, 1);
-                if (!type.HasValue || type.Value < 0 || type.Value > int.MaxValue) return false;
-                int t = (int)type.Value;
-                switch (t)
-                {
-                    case Mrp.Type.SetState:
-                    case Mrp.Type.UpdateContentItem:
-                    case Mrp.Type.SetNowPlayingClient:
-                    case Mrp.Type.SetNowPlayingPlayer:
-                    case Mrp.Type.RemoveClient:
-                    case Mrp.Type.RemovePlayer:
-                    case Mrp.Type.SetDefaultSupportedCommands:
-                    case Mrp.Type.UpdateClient:
-                        Dispatch(t, M(f, Mrp.ExtensionField(t)));
-                        return true;
-                    default:
-                        return false;
-                }
-            }
-            catch (Exception)
-            {
-                return false;
+                case Mrp.Type.SetState:
+                case Mrp.Type.UpdateContentItem:
+                case Mrp.Type.SetNowPlayingClient:
+                case Mrp.Type.SetNowPlayingPlayer:
+                case Mrp.Type.RemoveClient:
+                case Mrp.Type.RemovePlayer:
+                case Mrp.Type.SetDefaultSupportedCommands:
+                case Mrp.Type.UpdateClient:
+                    Dispatch(t, M(f, Mrp.ExtensionField(t)));
+                    return true;
+                default:
+                    return false;
             }
         }
 
