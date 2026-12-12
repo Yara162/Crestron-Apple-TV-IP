@@ -141,6 +141,8 @@ The owner sets up key-based SSH access to the RMC4 for this PC. The builder load
 2. Companion: mDNS, pairing, session, credentials, controller remote/apps/keyboard; E2E Companion scenarios pass.
 3. Crestron library + SIMPL+ module; on the RMC4: pairing, remote, apps, keyboard.
 4. AirPlay / Now Playing; E2E AirPlay scenarios pass; on the RMC4: two-step pairing and Now Playing.
+Order change (Dec 11, 2026, owner): AirPlay / Now Playing (step 4) is built before the Crestron library and SIMPL+ module (step 3), so the module wraps a controller that already has Now Playing. Plan: `docs/superpowers/plans/2026-12-11-now-playing.md`.
+
 5. `README.md`, `docs/SETUP.md` (Crestron version), `docs/JOINS.md`, `NOTICE.md`, `dist/` with the built `.clz` and `.usp`, release tag on both remotes.
 
 ## Calls made in the design (owner to check)

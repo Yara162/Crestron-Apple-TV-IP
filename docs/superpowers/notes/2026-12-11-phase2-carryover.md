@@ -2,9 +2,9 @@
 
 Dec 11, 2026. Items the Phase 2 task reviews and the final whole-branch review deferred, with the reviewer's triage. Phase 3 (SIMPL+ module) and Phase 4 (AirPlay / Now Playing) plans should pick these up.
 
-## Waiting on an owner decision
+## Decided by the owner
 
-- **Fall back to the saved pairing after an abandoned pairing (I3).** After "Wrong PIN", "Pairing interrupted" or a PIN never typed, the module stops (as Q-SYS does) even when the saved credentials still work, until someone re-pairs or reloads. Proposed: reconnect with the saved credentials about 30 s after a pairing ends without new ones, and time out the pairing steps (about 15 s for PS M2, a few minutes for the PIN).
+- **Fall back to the saved pairing after an abandoned pairing (I3).** Decided Dec 11, 2026: yes. Built in the Now Playing plan, Task 1 (`docs/superpowers/plans/2026-12-11-now-playing.md`). After "Wrong PIN", "Pairing interrupted" or a PIN never typed, the module stops (as Q-SYS does) even when the saved credentials still work, until someone re-pairs or reloads. Proposed: reconnect with the saved credentials about 30 s after a pairing ends without new ones, and time out the pairing steps (about 15 s for PS M2, a few minutes for the PIN).
 
 ## Phase 3 (SIMPL+ module, on the RMC4)
 
