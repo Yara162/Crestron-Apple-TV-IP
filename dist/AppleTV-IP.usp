@@ -19,7 +19,7 @@ Version 1.0.0. MIT licence. https://github.com/Yara162/Crestron-Apple-TV-IP
 Apple TV IP (Smart Spaces WI) - controls an Apple TV over the network.
 Put AppleTV-IP.clz in the same folder as this module.
 Parameters: IP_Address (blank = find by Device_Name), Device_Name,
-  Now_Playing (1 = two-step pairing and Now Playing over AirPlay), Debug (1 = console log).
+  Now_Playing (On = two-step pairing and Now Playing over AirPlay), Debug (On = console log).
 Pairing: pulse Pair, then send the PIN shown on the TV to PIN$ (twice with Now_Playing on).
 Held inputs (Nav_Up .. Fast_Forward) press on rise and release on fall; others act on rise.
 App_Slot$ values in the first 5 seconds after start are ignored, so saved choices win.
