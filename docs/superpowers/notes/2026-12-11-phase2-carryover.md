@@ -1,0 +1,35 @@
+# Phase 2 carry-over for Phases 3 and 4
+
+Dec 11, 2026. Items the Phase 2 task reviews and the final whole-branch review deferred, with the reviewer's triage. Phase 3 (SIMPL+ module) and Phase 4 (AirPlay / Now Playing) plans should pick these up.
+
+## Waiting on an owner decision
+
+- **Fall back to the saved pairing after an abandoned pairing (I3).** After "Wrong PIN", "Pairing interrupted" or a PIN never typed, the module stops (as Q-SYS does) even when the saved credentials still work, until someone re-pairs or reloads. Proposed: reconnect with the saved credentials about 30 s after a pairing ends without new ones, and time out the pairing steps (about 15 s for PS M2, a few minutes for the PIN).
+
+## Phase 3 (SIMPL+ module, on the RMC4)
+
+- **Storage path:** `Directory.GetApplicationRootDirectory()` returned "" on the RMC4, so files went to a relative `user/AppleTV-IP/`. Find the absolute path that survives program loads; check over SFTP; save twice and reboot to exercise `File.Replace` on Mono/ARM.
+- **Dead connection in Ready (M2):** small writes to a powered-off Apple TV succeed into the kernel buffer; detection waits for TCP retransmission. Add a reply timeout on `_mcc` / `_launchApp` or an idle probe (e.g. every 60 s).
+- **UDP endpoint never reopened (M3):** if the receive thread exits, the catch-all swallows it silently and discovery stays "not found" until Stop/Start. Log in the catch-all; close and reopen the endpoint on each not-found cycle. Also log/back off a persistent UDP `SocketException` (it spins about 100 Hz).
+- **App slots before the app list (M4):** `AppSlots.Assign` rejects everything before `SetList`, even an exact bundle id; decide whether to accept bundle ids early or hold the value. The startup window that ignores `App_Slot$` until initialised lives in the SIMPL+ wrapper.
+- **`App_Count` (M5):** the view only gets `InstalledApps` capped at the slot count (50); the real Apple TV has 106 apps. Add an uncapped count to `IControllerView`.
+- **Re-sent identical credentials (M6):** `SetCredentials` reconnects even when the text matches the current credentials; SIMPL+ re-raises string inputs. Ignore input that formats to the current credentials.
+- **Text encoding (M7):** status texts use "…" and Apple TV names often use "’"; SIMPL+ strings are 8-bit. Map "…" to "..." in the wrapper and normalise "’" to "'" when matching names.
+- **Log volume (M8):** about 4 discovery lines every 21 s while the Apple TV is missing; the wrapper's `ILog` must be debug-gated or go to the console, not the RMC4 error log.
+- **Credentials output:** `Credentials_Out$` carries the long-term secret key; never log it or show it on a panel by default.
+- **Same pairing in two places:** the Apple TV keeps one session per pairing; two modules with the same credentials knock each other off (the controller now backs off 2/4/8/30 s and logs a hint). Say so in `docs/SETUP.md`.
+- **Undefined `_mcF` bits:** the real Apple TV sent 463 (0x1CF, bits 0x40/0x80 undefined). Mask to the known `MediaFlags`; the `(int)` cast also truncates large values.
+- **Stop:** leaves Status "Connected"/Ok while Connected is false; decide what the wrapper shows on program stop.
+- **"Pair required" after a power cut:** pair-verify maps any error TLV to "Pair required" with no retry. Power-cycle the Apple TV and the RMC4 together to check it never reports a transient error; if it can, retry every few minutes.
+- **Multicast discovery by name on the RMC4's Control Subnet:** untested; the UDP socket binds any address. Configuring by IP is unaffected.
+- **Flaky test:** `SocketTests` asserts process-wide `ActiveThreads` exactly (`before + 1`) and failed once on net472 when run alongside other socket tests; use an xUnit collection or `>=`.
+- **Pairing speed:** one SRP step takes about 3.7 s on the RMC4 (BouncyCastle; System.Numerics 4.9 s). A fixed-base table for g^x could cut it further if wanted.
+
+## Smaller items (fine for now; fix when touching the code)
+
+- mDNS: label length bytes with 0x40/0x80 bits accepted (Lua parity); `Parse(null)` throws `NullReferenceException`; dotted instance names break the rare SRV re-query (put in docs); SRV re-query path untested.
+- Pairing: "SRP failed" where Lua says "invalid B"; `PairingMessages` lives in `PairingException.cs`; `FakeAppleTvSide.SetupM6` after a rejected PIN fails obscurely; repeated PV/PS M2 frames could race the background step (needs a misbehaving peer; self-heals).
+- Session: `OnMessage` not called for a non-dict message; a few tolerance paths untested.
+- Tests: thin "ignored while not connected" and "no text field" controller tests; dead `_slots` null check and unused variables in `AppleTvController.Commands.cs`; E2E restore-before-connect check is weak; `E2EFact` computes the repo root at discovery; `setup_e2e.ps1` uses bare `python`.
+- CLI: `apps` numbers the installed list though `launch` takes a slot number; bad `--mdns-port` gives a stack trace.
+- `spike/README.md` check 4 still says "PC time: 42 ms" (now BouncyCastle).
