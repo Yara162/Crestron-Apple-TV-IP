@@ -64,6 +64,21 @@ public class DataStreamTests
     }
 
     [Fact]
+    public void Reader_rejects_a_frame_over_16_MB_from_its_header()
+    {
+        var ok = new DataStreamReader();
+        var header = new byte[32];
+        header[0] = 0x01; // exactly 16 MB: waits for the rest
+        ok.Push(header);
+        Assert.False(ok.TryNext(out _));
+
+        var r = new DataStreamReader();
+        header[3] = 0x01; // 16 MB + 1
+        r.Push(header);
+        Assert.Throws<FormatException>(() => r.TryNext(out _));
+    }
+
+    [Fact]
     public void Data_frames_split_at_every_offset_decode_in_order()
     {
         var a = V("sync");

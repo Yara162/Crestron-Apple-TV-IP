@@ -96,6 +96,9 @@ namespace AppleTvIp.Core.AirPlay
 
     public sealed class DataStreamReader
     {
+        /// <summary>The largest frame accepted, so a peer cannot stall the channel with a huge size.</summary>
+        public const long MaxFrameSize = 16 * 1024 * 1024;
+
         private byte[] _buf = new byte[0];
 
         public void Push(byte[] plain)
@@ -112,7 +115,8 @@ namespace AppleTvIp.Core.AirPlay
             frame = null;
             if (_buf.Length < DataStream.HeaderSize) return false;
             long size = ((long)_buf[0] << 24) | ((long)_buf[1] << 16) | ((long)_buf[2] << 8) | _buf[3];
-            if (size < DataStream.HeaderSize) throw new FormatException("datastream: bad frame size " + size);
+            if (size < DataStream.HeaderSize || size > MaxFrameSize)
+                throw new FormatException("datastream: bad frame size " + size);
             if (_buf.Length < size) return false;
             ulong seqno = 0;
             for (int i = 0; i < 8; i++) seqno = (seqno << 8) | _buf[20 + i];
