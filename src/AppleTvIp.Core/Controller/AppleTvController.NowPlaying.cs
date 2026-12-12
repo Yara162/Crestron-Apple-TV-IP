@@ -31,6 +31,7 @@ namespace AppleTvIp.Core.Controller
         private int _npRun;        // bumped by NpStart and NpStop: retry and stable timers of an earlier run do nothing
         private int _npAttempt;
         private NowPlaying _npCurrent;
+        private NowPlaying _npHeld;  // the anchor held over a pause that re-sent the old one (see HoldPosition), or null
         private NowPlayingView _npShown;
         private ICancelable _npTick;
         private int _npTickId;
@@ -75,11 +76,13 @@ namespace AppleTvIp.Core.Controller
             if (n == null || !n.Duration.HasValue || !(n.Duration.Value > 0))
             {
                 Log("seek ignored: nothing with a duration is playing");
+                ShowNowPlayingAgain();
                 return;
             }
             if (!n.CanSeek)
             {
                 Log("seek ignored: " + (n.App ?? "this app") + " does not allow seeking");
+                ShowNowPlayingAgain();
                 return;
             }
             double duration = n.Duration.Value;
@@ -87,6 +90,7 @@ namespace AppleTvIp.Core.Controller
             if (double.IsNaN(seconds))
             {
                 Log("seek ignored: not a number");
+                ShowNowPlayingAgain();
                 return;
             }
             seconds = Math.Max(0, Math.Min(duration, seconds));
@@ -493,14 +497,54 @@ namespace AppleTvIp.Core.Controller
         private void NpShow(NowPlaying n)
         {
             if (n == null) return;
+            HoldPosition(_npCurrent, n);
             _npCurrent = n;
             ShowNowPlaying();
             UpdateTick();
         }
 
+        /// <summary>
+        /// The Apple TV may pause re-sending the elapsed time and timestamp it played from, which
+        /// would show that anchor instead of where playback stopped (seen on hardware). When playing
+        /// stops and the item and that pair are unchanged, the position reached is held (capped to the
+        /// duration) as a new anchor; while the pair stays the same the held anchor is used and moved
+        /// on at each update, so a resume without a new anchor continues from the frozen point. A
+        /// different pair (a seek, another track, a fresh elapsed) drops it.
+        /// </summary>
+        private void HoldPosition(NowPlaying previous, NowPlaying n)
+        {
+            bool same = previous != null && previous.Elapsed == n.Elapsed && previous.Timestamp == n.Timestamp
+                && previous.Bundle == n.Bundle && previous.Title == n.Title && previous.Duration == n.Duration;
+            bool stopped = previous != null && previous.State == Mrp.State.Playing && n.State != Mrp.State.Playing;
+            if (!same || (_npHeld == null && !stopped))
+            {
+                _npHeld = null;
+                return;
+            }
+            double now = _unixNow();
+            double? position = Position(previous, now);
+            if (!position.HasValue)
+            {
+                _npHeld = null;
+                return;
+            }
+            double reached = position.Value;
+            if (n.Duration.HasValue && n.Duration.Value > 0 && reached > n.Duration.Value) reached = n.Duration.Value;
+            _npHeld = new NowPlaying { Elapsed = reached, Timestamp = now - Mrp.CocoaEpoch };
+        }
+
+        /// <summary>The position of <paramref name="n"/> (the current model) at <paramref name="nowUnix"/>, from the held anchor if any.</summary>
+        private double? Position(NowPlaying n, double nowUnix)
+        {
+            var held = _npHeld;
+            if (held == null) return Mrp.Position(n, nowUnix);
+            return Mrp.Position(new NowPlaying { State = n.State, Rate = n.Rate, Elapsed = held.Elapsed, Timestamp = held.Timestamp }, nowUnix);
+        }
+
         private void NpClear()
         {
             _npCurrent = null;
+            _npHeld = null;
             CancelTick();
             ShowNowPlaying();
         }
@@ -512,6 +556,14 @@ namespace AppleTvIp.Core.Controller
             if (view.SameAs(_npShown)) return;
             _npShown = view;
             ToView("NowPlaying", v => v.NowPlaying(view));
+        }
+
+        /// <summary>Shows the fields even if unchanged: a panel slider moved by an ignored seek goes back (Lua show_position).</summary>
+        private void ShowNowPlayingAgain()
+        {
+            if (!_nowPlaying) return;
+            _npShown = null;
+            ShowNowPlaying();
         }
 
         /// <summary>The 1 s position timer runs while something is playing.</summary>
@@ -556,7 +608,7 @@ namespace AppleTvIp.Core.Controller
             v.Playing = n.State == Mrp.State.Playing;
 
             double? duration = n.Duration;
-            double? position = Mrp.Position(n, _unixNow());
+            double? position = Position(n, _unixNow());
             if (position.HasValue && duration.HasValue && duration.Value > 0 && position.Value > duration.Value) position = duration;
             v.DurationText = Clock(duration);
             v.Duration = WholeSeconds(duration);

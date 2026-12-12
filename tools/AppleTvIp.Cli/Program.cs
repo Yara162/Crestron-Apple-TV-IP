@@ -64,11 +64,13 @@ internal static class Program
         {
             NowPlayingView last;
             lock (Gate) { last = LastNowPlaying; LastNowPlaying = v; }
-            // The position ticks every second: print it every 10 s, and everything else when it changes.
+            // While playing the position ticks every second: print those ticks every 10 s, but a jump
+            // (over 1.5 s: a seek or a new anchor) at once. Not playing, every change is printed.
             bool onlyClock = last != null && last.State == v.State && last.Title == v.Title && last.Artist == v.Artist
                 && last.Album == v.Album && last.App == v.App && last.DurationText == v.DurationText
                 && last.RepeatState == v.RepeatState && last.Shuffle == v.Shuffle;
-            if (onlyClock && v.Position % 10 != 0) return;
+            bool tick = onlyClock && v.Playing && Math.Abs(v.Position - last.Position) <= 1.5;
+            if (tick && v.Position % 10 != 0) return;
             Out(Compact(v));
         }
 

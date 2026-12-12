@@ -35,6 +35,9 @@ public sealed class ManualScheduler : IScheduler
         Post(() => done(result));
     }
 
+    /// <summary>The number of timers still to fire within <paramref name="span"/> from now.</summary>
+    public int PendingWithin(TimeSpan span) => _timers.Count(t => !t.Canceled && t.Due <= Now + span);
+
     public void RunPending()
     {
         while (_posts.Count > 0)

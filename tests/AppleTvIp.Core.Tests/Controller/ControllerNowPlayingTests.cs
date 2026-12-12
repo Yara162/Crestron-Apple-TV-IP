@@ -591,11 +591,14 @@ public class ControllerNowPlayingTests
         Assert.Equal((int)Math.Floor(14 / 122.32394557823129 * 65535 + 0.5), h.View.NowPlayingShown.Progress);
         Assert.Equal("Acid Pogo", h.View.NowPlayingShown.Title);
 
+        Assert.Equal(1, h.Scheduler.PendingWithin(TimeSpan.FromSeconds(1))); // the position timer
         h.AirPlay.Show(MusicTrack(h, state: Mrp.State.Paused, elapsed: 14));
         h.Run();
+        Assert.Equal(0, h.Scheduler.PendingWithin(TimeSpan.FromSeconds(1))); // no timer while paused
         int calls = h.View.NowPlayingCalls;
         h.Advance(10);
-        Assert.Equal(calls, h.View.NowPlayingCalls); // no timer while paused
+        Assert.Equal(0, h.Scheduler.PendingWithin(TimeSpan.FromSeconds(1)));
+        Assert.Equal(calls, h.View.NowPlayingCalls);
         Assert.Equal(14, h.View.NowPlayingShown.Position);
         Assert.Equal("Paused", h.View.NowPlayingShown.State);
 
@@ -614,7 +617,136 @@ public class ControllerNowPlayingTests
         Assert.Equal(calls, h.View.NowPlayingCalls);
     }
 
+    [Fact]
+    public void A_pause_without_a_fresh_elapsed_holds_the_position_reached()
+    {
+        // Seen on hardware: the Apple TV pauses and re-sends the anchor it played from
+        // (elapsed and timestamp unchanged), which would show the anchor, not where it stopped.
+        var h = NowPlayingReady();
+        var playing = MusicTrack(h, elapsed: 10);
+        h.AirPlay.Show(playing);
+        h.Run();
+        h.Advance(20);
+        Assert.Equal(30, h.View.NowPlayingShown.Position);
+
+        // (a) Paused with the same elapsed/timestamp: the position reached is held while paused.
+        var paused = MusicTrack(h, state: Mrp.State.Paused, elapsed: 10);
+        paused.Timestamp = playing.Timestamp;
+        h.AirPlay.Show(paused);
+        h.Run();
+        Assert.Equal("Paused", h.View.NowPlayingShown.State);
+        Assert.Equal(30, h.View.NowPlayingShown.Position);
+        Assert.Equal("0:30", h.View.NowPlayingShown.PositionText);
+        Assert.Equal((int)Math.Floor(30 / 122.32394557823129 * 65535 + 0.5), h.View.NowPlayingShown.Progress);
+        h.Advance(15);
+        Assert.Equal(30, h.View.NowPlayingShown.Position);
+        h.AirPlay.Show(paused); // the same pause again (a metadata update): still held
+        h.Run();
+        Assert.Equal(30, h.View.NowPlayingShown.Position);
+
+        // (b) Playing again with the same elapsed/timestamp: it continues from the held point.
+        var resumed = MusicTrack(h, elapsed: 10);
+        resumed.Timestamp = playing.Timestamp;
+        h.AirPlay.Show(resumed);
+        h.Run();
+        Assert.Equal(30, h.View.NowPlayingShown.Position);
+        h.Advance(3);
+        Assert.Equal(33, h.View.NowPlayingShown.Position);
+
+        // Paused again, still the same pair: held at the new point.
+        h.AirPlay.Show(paused);
+        h.Run();
+        h.Advance(5);
+        Assert.Equal(33, h.View.NowPlayingShown.Position);
+
+        // (c) A pause with a fresh elapsed: that value is used.
+        h.AirPlay.Show(MusicTrack(h, state: Mrp.State.Paused, elapsed: 50));
+        h.Run();
+        Assert.Equal(50, h.View.NowPlayingShown.Position);
+        h.Advance(5);
+        Assert.Equal(50, h.View.NowPlayingShown.Position);
+    }
+
+    [Fact]
+    public void A_held_position_is_dropped_by_a_new_anchor_and_capped_at_the_end()
+    {
+        var h = NowPlayingReady();
+        var playing = MusicTrack(h, elapsed: 10);
+        h.AirPlay.Show(playing);
+        h.Run();
+        h.Advance(20);
+        var paused = MusicTrack(h, state: Mrp.State.Paused, elapsed: 10);
+        paused.Timestamp = playing.Timestamp;
+        h.AirPlay.Show(paused);
+        h.Run();
+        Assert.Equal(30, h.View.NowPlayingShown.Position);
+
+        // A seek re-anchors (a different pair): the hold is gone, even if paused again on that pair.
+        var seeked = MusicTrack(h, elapsed: 80);
+        h.AirPlay.Show(seeked);
+        h.Run();
+        Assert.Equal(80, h.View.NowPlayingShown.Position);
+        h.Advance(2);
+        Assert.Equal(82, h.View.NowPlayingShown.Position);
+
+        // A different track paused on the same pair is not held.
+        var other = MusicTrack(h, state: Mrp.State.Paused, elapsed: 80);
+        other.Timestamp = seeked.Timestamp;
+        other.Title = "Another Song";
+        h.AirPlay.Show(other);
+        h.Run();
+        Assert.Equal(80, h.View.NowPlayingShown.Position);
+
+        // Paused past the end on the same pair: held at the duration.
+        var late = MusicTrack(h, elapsed: 120);
+        h.AirPlay.Show(late);
+        h.Run();
+        h.Advance(30);
+        var lateStop = MusicTrack(h, state: Mrp.State.Stopped, elapsed: 120);
+        lateStop.Timestamp = late.Timestamp;
+        h.AirPlay.Show(lateStop);
+        h.Run();
+        Assert.Equal(122, h.View.NowPlayingShown.Position);
+        Assert.Equal(65535, h.View.NowPlayingShown.Progress);
+    }
+
     // ---------------------------------------------------------------- inputs
+
+    [Fact]
+    public void An_ignored_seek_shows_the_position_again()
+    {
+        // A panel slider sharing NP_Seek_Progress and NP_Progress goes back to where the track is.
+        var h = NowPlayingReady();
+        var ap = h.AirPlay;
+        ap.Show(MusicTrack(h, elapsed: 30, canSeek: false));
+        h.Run();
+        var before = h.View.NowPlayingShown;
+        int calls = h.View.NowPlayingCalls;
+        h.Controller.NpSeekProgress(60000);
+        h.Run();
+        Assert.Empty(ap.Sent);
+        Assert.Equal(calls + 1, h.View.NowPlayingCalls);
+        Assert.Equal(30, h.View.NowPlayingShown.Position);
+        Assert.Equal(before.Progress, h.View.NowPlayingShown.Progress);
+
+        // Nothing with a duration: shown again too (blank position, progress 0).
+        ap.Show(new NowPlaying { App = "Netflix", Bundle = "com.netflix.Netflix", State = Mrp.State.Playing });
+        h.Run();
+        calls = h.View.NowPlayingCalls;
+        h.Controller.NpSeekProgress(60000);
+        h.Run();
+        Assert.Equal(calls + 1, h.View.NowPlayingCalls);
+        Assert.Equal(0, h.View.NowPlayingShown.Progress);
+
+        // A seek that is sent is not re-shown: the Apple TV answers with the new position.
+        ap.Show(MusicTrack(h, elapsed: 30));
+        h.Run();
+        calls = h.View.NowPlayingCalls;
+        h.Controller.NpSeekProgress(60000);
+        h.Run();
+        Assert.Single(ap.Sent);
+        Assert.Equal(calls, h.View.NowPlayingCalls);
+    }
 
     [Fact]
     public void Seek_is_dropped_when_the_app_does_not_allow_it()
@@ -730,9 +862,11 @@ public class ControllerNowPlayingTests
         var h = Connected();
         h.Controller.NpPlayPause();
         h.Controller.NpSeek(10);
+        h.Controller.NpSeekProgress(1000);
         h.Controller.SetAirPlayCredentials(AirPlayCreds);
         h.Run();
         Assert.Empty(h.AirPlaySessions);
+        Assert.Equal(0, h.View.NowPlayingCalls); // an ignored seek shows nothing either
         Assert.False(h.Files.Files.ContainsKey(AirPlayFile));
         Assert.True(h.Log.Has("play/pause ignored: Now Playing not connected"));
         Assert.Equal("Connected", h.View.StatusText);
