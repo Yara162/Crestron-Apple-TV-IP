@@ -69,6 +69,14 @@ namespace AppleTvIp.Core.Module
         /// </summary>
         public static string ToSimpl(string text)
         {
+            string mapped = Map(text);
+            if (mapped.Length > MaxText) return mapped.Substring(0, MaxText - 3) + "...";
+            return mapped;
+        }
+
+        /// <summary>The <see cref="ToSimpl"/> character mapping, without the length cap.</summary>
+        private static string Map(string text)
+        {
             if (string.IsNullOrEmpty(text)) return "";
             var sb = new StringBuilder(text.Length);
             for (int i = 0; i < text.Length; i++)
@@ -90,7 +98,6 @@ namespace AppleTvIp.Core.Module
                         break;
                 }
             }
-            if (sb.Length > MaxText) return sb.ToString(0, MaxText - 3) + "...";
             return sb.ToString();
         }
 
@@ -110,7 +117,7 @@ namespace AppleTvIp.Core.Module
 
         public void DeviceName(string name) => Text(Joins.DeviceNameOut, name);
 
-        public void Credentials(string text) => Text(Joins.CredentialsOut, text);
+        public void Credentials(string text) => CredentialText(Joins.CredentialsOut, text);
 
         public void PinNeeded(bool on) => _sink.Digital(Joins.PinNeeded, on);
 
@@ -149,7 +156,25 @@ namespace AppleTvIp.Core.Module
 
         public void AppCount(int installed) => _sink.Analog(Joins.AppCount, Clamp(installed));
 
-        public void AirPlayCredentials(string text) => Text(Joins.AirPlayCredentialsOut, text);
+        public void AirPlayCredentials(string text) => CredentialText(Joins.AirPlayCredentialsOut, text);
+
+        /// <summary>
+        /// A pairing goes out in its compact form ("atv1:" + base64, about 193 characters): the
+        /// pyatv form is about 275, more than a SIMPL+ string output holds, and a pairing cut short
+        /// could never be pasted back. Nothing here is ever truncated: blank if it can't be shown whole.
+        /// </summary>
+        private void CredentialText(ushort id, string text)
+        {
+            string shown = "";
+            if (!string.IsNullOrEmpty(text))
+            {
+                // Text that is not a pairing (shown with "Credentials invalid") goes back as typed.
+                try { shown = Companion.Credentials.Parse(text).FormatCompact(); }
+                catch (FormatException) { shown = Map(text); }
+                if (shown.Length > MaxText) shown = "";
+            }
+            _sink.Text(id, shown);
+        }
 
         public void NowPlayingConnected(bool on) => _sink.Digital(Joins.NpConnected, on);
 

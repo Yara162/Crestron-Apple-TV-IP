@@ -119,8 +119,8 @@ INTEGER_PARAMETER Now_Playing, Debug;
 #BEGIN_PARAMETER_PROPERTIES Now_Playing, Debug
     propValidUnits = unitDecimal;
     propDefaultUnit = unitDecimal;
-    propBounds = 0d, 1d;
     propDefaultValue = 0d;
+    propList = { 0d, "Off" }, { 1d, "On" };
 #END_PARAMETER_PROPERTIES
 
 AppleTvModule atv;

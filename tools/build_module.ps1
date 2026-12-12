@@ -36,12 +36,15 @@ try {
 
     $total = [regex]::Match($out, 'Total Error\(s\):\s*(\d+)')
     if (-not $total.Success) { throw "SIMPL+ compiler printed no error total (exit $($p.ExitCode))" }
-    if ([int]$total.Groups[1].Value -ne 0 -or $out -match '\]\s*Error\s+\d+') { throw 'SIMPL+ compile failed' }
+    if ([int]$total.Groups[1].Value -ne 0 -or $out -match '\]\s*Error\s+\d+' -or $p.ExitCode -ne 0) {
+        throw "SIMPL+ compile failed (exit $($p.ExitCode))"
+    }
 
     New-Item -ItemType Directory -Force -Path $dist | Out-Null
     Copy-Item $clz, $usp -Destination $dist -Force
     Write-Host "== Done: $dist\AppleTV-IP.clz and $dist\AppleTV-IP.usp"
 }
 finally {
-    Remove-Item -Recurse -Force $work
+    # Never let cleanup hide the real error (or fail a build that already succeeded).
+    Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }

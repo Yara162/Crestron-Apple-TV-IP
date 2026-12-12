@@ -7,6 +7,11 @@ namespace AppleTvIp.Core.Companion
     /// Pairing credentials in pyatv's string format, so a pyatv pairing can be
     /// pasted straight into the plugin: hex(ltpk):hex(ltsk):hex(atv_id):hex(client_id).
     /// Ported from companion/credentials.lua.
+    /// <para>
+    /// A real pairing is about 275 characters in that form, more than a SIMPL+ string output can
+    /// hold (255), so the module also offers a compact form, "atv1:" followed by the same four
+    /// fields in base64 (about 193 characters). <see cref="Parse"/> reads either.
+    /// </para>
     /// </summary>
     public sealed class Credentials
     {
@@ -19,23 +24,55 @@ namespace AppleTvIp.Core.Companion
         /// <summary>Our pairing identifier (a UUID string, as bytes).</summary>
         public byte[] ClientId;
 
-        /// <summary>Parses a pyatv credential string. Surrounding whitespace is ignored.</summary>
-        /// <exception cref="FormatException">The text is not four hex fields, or the keys are not 32 bytes.</exception>
+        /// <summary>The prefix of the compact form.</summary>
+        public const string CompactPrefix = "atv1:";
+
+        /// <summary>
+        /// Parses a pyatv credential string, or the compact form (<see cref="FormatCompact"/>).
+        /// Surrounding whitespace is ignored.
+        /// </summary>
+        /// <exception cref="FormatException">The text is not four hex (or base64) fields, or the keys are not 32 bytes.</exception>
         public static Credentials Parse(string text)
         {
             if (text == null) throw new FormatException("credentials missing");
-            string[] fields = text.Trim().Split(':');
+            text = text.Trim();
+            bool compact = text.StartsWith(CompactPrefix, StringComparison.Ordinal);
+            if (compact) text = text.Substring(CompactPrefix.Length);
+            string[] fields = text.Split(':');
             if (fields.Length != 4) throw new FormatException("credentials need 4 fields separated by ':'");
 
             var bin = new byte[4][];
             for (int i = 0; i < 4; i++)
             {
-                if (!IsHex(fields[i])) throw new FormatException("credentials field " + (i + 1) + " is not hex");
-                bin[i] = Hex.Decode(fields[i]);
+                if (compact)
+                {
+                    bin[i] = FromBase64(fields[i]);
+                    if (bin[i] == null) throw new FormatException("credentials field " + (i + 1) + " is not base64");
+                }
+                else
+                {
+                    if (!IsHex(fields[i])) throw new FormatException("credentials field " + (i + 1) + " is not hex");
+                    bin[i] = Hex.Decode(fields[i]);
+                }
             }
             if (bin[0].Length != 32 || bin[1].Length != 32) throw new FormatException("credentials keys must be 32 bytes");
 
             return new Credentials { Ltpk = bin[0], Ltsk = bin[1], AtvId = bin[2], ClientId = bin[3] };
+        }
+
+        /// <summary>The compact form: "atv1:" and the four fields in base64, separated by ':'.</summary>
+        public string FormatCompact() =>
+            CompactPrefix + string.Join(":", new[]
+            {
+                Convert.ToBase64String(Ltpk), Convert.ToBase64String(Ltsk),
+                Convert.ToBase64String(AtvId), Convert.ToBase64String(ClientId),
+            });
+
+        private static byte[] FromBase64(string field)
+        {
+            if (field.Length == 0) return null;
+            try { return Convert.FromBase64String(field); }
+            catch (FormatException) { return null; }
         }
 
         /// <summary>Formats as pyatv's credential string (lowercase hex).</summary>

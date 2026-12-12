@@ -93,4 +93,35 @@ public class CredentialsTests
     [Fact]
     public void Null_reports_credentials_missing() =>
         Assert.Equal("credentials missing", Assert.Throws<FormatException>(() => Credentials.Parse(null)).Message);
+
+    // ---------------------------------------------------------------- compact form (for SIMPL+ outputs)
+
+    [Fact]
+    public void A_real_pairing_is_longer_than_a_SIMPL_string_output_but_its_compact_form_fits()
+    {
+        var c = Credentials.Parse(Text);
+
+        Assert.True(c.Format().Length > 255, "pyatv form is " + c.Format().Length + " chars");
+        string compact = c.FormatCompact();
+        Assert.StartsWith("atv1:", compact);
+        Assert.True(compact.Length <= 255, "compact form is " + compact.Length + " chars");
+    }
+
+    [Fact]
+    public void Parse_reads_the_compact_form_back_to_the_same_credentials()
+    {
+        var c = Credentials.Parse(Text);
+
+        var back = Credentials.Parse("  " + c.FormatCompact() + "\r\n");
+
+        Assert.Equal(Text, back.Format());
+    }
+
+    [Theory]
+    [InlineData("not base64", "atv1:@@@@:AAAA:AAAA:AAAA")]
+    [InlineData("three fields", "atv1:AAAA:AAAA:AAAA")]
+    [InlineData("short key", "atv1:AAAA:AAAA:AAAA:AAAA")]
+    [InlineData("empty field", "atv1::AAAA:AAAA:AAAA")]
+    public void Parse_rejects_a_bad_compact_form(string name, string s) =>
+        Assert.Throws<FormatException>(() => Credentials.Parse(s));
 }

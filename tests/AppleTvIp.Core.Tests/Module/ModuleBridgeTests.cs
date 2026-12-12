@@ -1,3 +1,5 @@
+using AppleTvIp.Core.Util;
+using AppleTvIp.Core.Companion;
 using AppleTvIp.Core.AirPlay;
 using AppleTvIp.Core.Codec;
 using AppleTvIp.Core.Controller;
@@ -37,6 +39,69 @@ public class ModuleBridgeTests
     }
 
     // ---------------------------------------------------------------- outputs
+
+    // A real pairing: UUID pairing ids make the pyatv string 275 characters.
+    private static readonly string RealCreds =
+        string.Concat(Enumerable.Repeat("ab", 32)) + ":" + string.Concat(Enumerable.Repeat("cd", 32)) + ":" +
+        Hex.Encode(System.Text.Encoding.ASCII.GetBytes("5D797FD3-3538-427E-A47B-A32FC6CF3A6A")) + ":" +
+        Hex.Encode(System.Text.Encoding.ASCII.GetBytes("0a0b0c0d-1111-2222-3333-444455556666"));
+
+    [Fact]
+    public void Credential_outputs_carry_a_compact_pairing_that_fits_and_parses_back()
+    {
+        var (b, s) = Outputs();
+        Assert.True(RealCreds.Length > 255);
+
+        b.Credentials(RealCreds);
+        b.AirPlayCredentials(RealCreds);
+
+        foreach (ushort id in new[] { Joins.CredentialsOut, Joins.AirPlayCredentialsOut })
+        {
+            string shown = s.T[id];
+            Assert.True(shown.Length <= 255, "output is " + shown.Length + " chars");
+            Assert.DoesNotContain("...", shown);
+            Assert.Equal(RealCreds, Credentials.Parse(shown).Format());
+        }
+    }
+
+    [Fact]
+    public void Unparsable_credential_text_is_echoed_whole_or_blank_never_cut()
+    {
+        var (b, s) = Outputs();
+
+        b.Credentials("not a pairing…");
+        Assert.Equal("not a pairing...", s.T[Joins.CredentialsOut]);
+
+        b.Credentials(new string('x', 300));
+        Assert.Equal("", s.T[Joins.CredentialsOut]);
+    }
+
+    [Fact]
+    public void Credential_outputs_are_blank_when_unpaired()
+    {
+        var (b, s) = Outputs();
+
+        b.Credentials("");
+        b.AirPlayCredentials("");
+
+        Assert.Equal("", s.T[Joins.CredentialsOut]);
+        Assert.Equal("", s.T[Joins.AirPlayCredentialsOut]);
+    }
+
+    [Fact]
+    public void Pasting_the_compact_output_back_does_not_reconnect()
+    {
+        var (h, bridge) = ConnectedBridge();
+        var sink = new Sink();
+        var out_ = new ModuleBridge(sink, h.Scheduler);
+        out_.Credentials(ControllerHarness.ValidCreds);
+        int connections = h.Tcp.Connections.Count;
+
+        bridge.TextIn(Joins.InCredentials, sink.T[Joins.CredentialsOut]);
+        h.Scheduler.Advance(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(connections, h.Tcp.Connections.Count);
+    }
 
     [Fact]
     public void Status_and_connected_map_to_their_joins()

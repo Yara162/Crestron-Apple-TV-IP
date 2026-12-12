@@ -53,6 +53,33 @@ public class UspJoinsTests
         Assert.Contains(Problems(bare, joinsSource), p => p.Contains("bare number"));
     }
 
+    [Fact]
+    public void Every_held_key_has_both_a_press_and_a_release_handler()
+    {
+        string usp = File.ReadAllText(Path.Combine(RepoRoot(), "simplplus", "AppleTV-IP.usp"));
+        string[] held =
+        {
+            "InKeyUp", "InKeyDown", "InKeyLeft", "InKeyRight", "InKeySelect", "InKeyMenu", "InKeyHome",
+            "InKeyPlayPause", "InKeyVolumeUp", "InKeyVolumeDown", "InKeyRewind", "InKeyFastForward",
+        };
+        foreach (string j in held)
+        {
+            Assert.Matches(@"PUSH \w+ \{ atv\.Digital\(J_" + j + @", 1\); \}", usp);
+            Assert.Matches(@"RELEASE \w+ \{ atv\.Digital\(J_" + j + @", 0\); \}", usp);
+        }
+        // Edge inputs send only the rising edge.
+        Assert.Equal(held.Length, Regex.Matches(usp, @"RELEASE \w+ \{").Count);
+    }
+
+    [Fact]
+    public void The_shipped_usp_is_the_source_usp()
+    {
+        string root = RepoRoot();
+        Assert.Equal(
+            File.ReadAllBytes(Path.Combine(root, "simplplus", "AppleTV-IP.usp")),
+            File.ReadAllBytes(Path.Combine(root, "dist", "AppleTV-IP.usp")));
+    }
+
     // ------------------------------------------------------------------ checks
 
     private static List<string> Problems(string usp, string joinsSource)
