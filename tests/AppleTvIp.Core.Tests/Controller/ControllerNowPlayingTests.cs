@@ -38,9 +38,9 @@ public class ControllerNowPlayingTests
     }
 
     /// <summary>Pair pressed with Now Playing on, PIN 1 typed: step 2 has started.</summary>
-    private static ControllerHarness PairedStepOne(string savedCredentials = null)
+    private static ControllerHarness PairedStepOne(string savedCredentials = null, string airPlayCredentials = null)
     {
-        var h = new ControllerHarness(savedCredentials: savedCredentials, nowPlaying: true);
+        var h = new ControllerHarness(savedCredentials: savedCredentials, nowPlaying: true, savedAirPlayCredentials: airPlayCredentials);
         h.Start();
         h.Controller.Pair();
         h.Run();
@@ -209,9 +209,10 @@ public class ControllerNowPlayingTests
     }
 
     [Fact]
-    public void Step_two_PIN_never_typed_times_out_and_falls_back_to_step_ones_credentials()
+    public void Step_two_PIN_never_typed_times_out_and_the_remote_connects_with_step_ones_credentials()
     {
         var h = PairedStepOne();
+        string companion = h.Files.Files["Living_Room.txt"];
         var ap = h.AirPlay;
         ap.ShowPin();
         h.Run();
@@ -220,20 +221,14 @@ public class ControllerNowPlayingTests
         Assert.False(ap.Closed);
         h.Advance(0.1);
         Assert.True(ap.Closed);
-        Assert.Equal("Pairing failed: timed out", h.View.StatusText);
-        Assert.Equal(StatusCode.Fault, h.View.StatusCode);
         Assert.Equal("Pairing failed: timed out", h.View.NowPlayingStatusText);
         Assert.False(h.View.PinNeededShown);
-
-        int connections = h.Tcp.Connections.Count;
-        h.Advance(29.9);
-        Assert.Equal("Pairing failed: timed out", h.View.StatusText);
-        Assert.Equal(connections, h.Tcp.Connections.Count);
-        h.Advance(0.1);
-        Assert.Equal("Discovering…", h.View.StatusText);
+        Assert.Equal("Discovering…", h.View.StatusText); // at once: no Fault, no 30 s wait
+        Assert.DoesNotContain(h.View.StatusHistory, t => t == "Pairing failed: timed out");
         h.DiscoverConnectAndPump();
         Assert.Equal("Connected", h.View.StatusText);
         Assert.True(h.Peer.Verified);
+        Assert.Equal(companion, h.Files.Files["Living_Room.txt"]);
         Assert.Equal("Pairing failed: timed out", h.View.NowPlayingStatusText);
     }
 
@@ -246,11 +241,42 @@ public class ControllerNowPlayingTests
         Assert.Equal("Pairing… starting step 2 of 2", h.View.StatusText);
         h.Advance(0.1);
         Assert.True(ap.Closed);
-        Assert.Equal("Pairing failed: timed out", h.View.StatusText);
         Assert.Equal("Pairing failed: timed out", h.View.NowPlayingStatusText);
-        h.Advance(30);
+        Assert.Equal("Discovering…", h.View.StatusText);
+        Assert.DoesNotContain(h.View.StatusHistory, t => t == "Pairing failed: timed out");
         h.DiscoverConnectAndPump();
         Assert.Equal("Connected", h.View.StatusText);
+        Assert.Equal("Pairing failed: timed out", h.View.NowPlayingStatusText);
+    }
+
+    [Fact]
+    public void Step_two_failure_text_stays_until_airplay_is_ready_with_the_old_credentials()
+    {
+        var h = PairedStepOne(airPlayCredentials: AirPlayCreds);
+        var ap = TypePinTwo(h);
+        ap.Drop("Wrong PIN", false);
+        h.Run();
+        Assert.Equal("Pairing failed: Wrong PIN", h.View.NowPlayingStatusText);
+        h.DiscoverConnectAndPump();
+        Assert.Equal("Connected", h.View.StatusText);
+        // The old AirPlay credentials are kept and tried; the failure stays readable meanwhile.
+        Assert.Equal(AirPlayCreds, h.Files.Files[AirPlayFile]);
+        Assert.Equal(2, h.AirPlaySessions.Count);
+        var session = h.AirPlay;
+        Assert.Equal(AirPlayCreds, session.ConnectedWith.Format());
+        Assert.Equal("Pairing failed: Wrong PIN", h.View.NowPlayingStatusText);
+        Assert.DoesNotContain("Waiting for the remote connection", h.View.NowPlayingStatusHistory.SkipWhile(t => t != "Pairing failed: Wrong PIN"));
+        Assert.DoesNotContain("Connecting…", h.View.NowPlayingStatusHistory.SkipWhile(t => t != "Pairing failed: Wrong PIN"));
+        session.Drop("Connection refused", true); // a retry still keeps it
+        h.Run();
+        Assert.Equal("Pairing failed: Wrong PIN", h.View.NowPlayingStatusText);
+        h.Advance(2);
+        h.AirPlay.Ready();
+        h.Run();
+        Assert.Equal("Connected", h.View.NowPlayingStatusText);
+        h.AirPlay.Drop("Connection lost", true);
+        h.Run();
+        Assert.Equal("Lost, retrying in 4s", h.View.NowPlayingStatusText); // cleared once ready (a quick drop: 4 s)
     }
 
     [Fact]
@@ -403,6 +429,36 @@ public class ControllerNowPlayingTests
         h.AirPlay.Drop("Connection lost", true);
         h.Run();
         Assert.Equal("Lost, retrying in 2s", h.View.NowPlayingStatusText);
+    }
+
+    [Fact]
+    public void An_airplay_start_failure_keeps_the_remote_connected()
+    {
+        var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format(), nowPlaying: true,
+            savedAirPlayCredentials: AirPlayCreds);
+        int made = 0;
+        var factory = h.Controller.AirPlaySessionFactory;
+        h.Controller.AirPlaySessionFactory = (o, e) =>
+        {
+            if (made++ == 0) throw new InvalidOperationException("no sockets left");
+            return factory(o, e);
+        };
+        h.Start();
+        h.DiscoverConnectAndPump();
+        Assert.Equal("Connected", h.View.StatusText);
+        Assert.True(h.View.IsConnected);
+        Assert.Equal("Lost, retrying in 2s", h.View.NowPlayingStatusText);
+        Assert.Single(h.Tcp.Connections);
+
+        h.Controller.Key(RemoteKey.Select, true);
+        h.Pump();
+        Assert.Equal(new[] { (6L, 1L) }, HidPresses(h));
+
+        h.Advance(2);
+        Assert.Single(h.AirPlaySessions);
+        Assert.Equal("Connecting…", h.View.NowPlayingStatusText);
+        Assert.Equal("Connected", h.View.StatusText);
+        Assert.Single(h.Tcp.Connections);
     }
 
     [Fact]

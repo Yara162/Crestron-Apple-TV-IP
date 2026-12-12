@@ -35,7 +35,7 @@ namespace AppleTvIp.Core.Controller
         private ICancelable _npTick;
         private int _npTickId;
         private string _airPlayText = "";
-        private string _npPairError; // "Pairing failed: …" from step 2, shown while AirPlay is not paired
+        private string _npPairError; // "Pairing failed: …" from step 2: the Now Playing status until AirPlay is next ready
         private string _npStatusShown;
         private bool? _npConnectedShown;
 
@@ -103,6 +103,7 @@ namespace AppleTvIp.Core.Controller
             }
             text = text ?? "";
             if (text == "") return;
+            _npPairError = null; // the program supplies AirPlay credentials instead
             Credentials creds;
             try
             {
@@ -115,7 +116,6 @@ namespace AppleTvIp.Core.Controller
                 NpStatus("AirPlay credentials invalid");
                 return;
             }
-            _npPairError = null;
             SaveAirPlay(creds);
             if (_state == State.Ready) NpStart();
             else NpStatus(NpIdleText());
@@ -241,7 +241,7 @@ namespace AppleTvIp.Core.Controller
             _pairStep = step;
             After(delay, "pairing timeout", () =>
             {
-                if (_state == State.PairingAirPlay && _pairStep == step) StepTwoTimedOut();
+                if (_state == State.PairingAirPlay && _pairStep == step) StepTwoFailed("timed out");
             });
         }
 
@@ -287,8 +287,10 @@ namespace AppleTvIp.Core.Controller
         }
 
         /// <summary>
-        /// Step 2 failed (any AirPlay close while pairing, whatever its retry flag): step 1's
-        /// credentials stay and the remote connects now; Now Playing reads "Pairing failed: …".
+        /// Step 2 failed (any AirPlay close while pairing, whatever its retry flag, an exception, or
+        /// a step 2 timeout): step 1's credentials stay and the remote connects now; Now Playing
+        /// reads "Pairing failed: …" until an AirPlay session is next ready (see <see cref="NpStatus"/>).
+        /// Old AirPlay credentials are kept: they may still work.
         /// </summary>
         private void StepTwoFailed(string reason)
         {
@@ -298,16 +300,6 @@ namespace AppleTvIp.Core.Controller
             NpStatus(_npPairError);
             _state = State.Idle;
             ConnectNow();
-        }
-
-        /// <summary>Step 2 timed out: as a timed-out step 1, with the fallback to step 1's credentials 30 s later.</summary>
-        private void StepTwoTimedOut()
-        {
-            Log("Now Playing pairing failed: timed out");
-            CloseAirPlay();
-            _npPairError = "Pairing failed: timed out";
-            NpStatus(_npPairError);
-            PairFail("Pairing failed: timed out");
         }
 
         // ------------------------------------------------------------ the AirPlay session
@@ -340,7 +332,7 @@ namespace AppleTvIp.Core.Controller
             var creds = LoadAirPlay(out string why);
             if (creds == null)
             {
-                NpStatus(why == PairToEnable && _npPairError != null ? _npPairError : why);
+                NpStatus(why);
                 return;
             }
             if (_found == null)
@@ -403,11 +395,7 @@ namespace AppleTvIp.Core.Controller
         }
 
         /// <summary>The status while AirPlay waits for the remote: or why it cannot start.</summary>
-        private string NpIdleText()
-        {
-            if (LoadAirPlay(out _) != null) return "Waiting for the remote connection";
-            return _npPairError ?? PairToEnable;
-        }
+        private string NpIdleText() => LoadAirPlay(out _) != null ? "Waiting for the remote connection" : PairToEnable;
 
         // ------------------------------------------------------------ AirPlay credentials
 
@@ -489,8 +477,13 @@ namespace AppleTvIp.Core.Controller
             ToView("NowPlayingConnected", v => v.NowPlayingConnected(on));
         }
 
+        /// <summary>
+        /// Shows a Now Playing status; while a step 2 failure is pending (<see cref="_npPairError"/>)
+        /// that text is shown instead, so it stays readable until AirPlay is next ready.
+        /// </summary>
         private void NpStatus(string text)
         {
+            text = _npPairError ?? text;
             if (_npStatusShown == text) return;
             _npStatusShown = text;
             ToView("NowPlayingStatus", v => v.NowPlayingStatus(text));

@@ -94,7 +94,7 @@ namespace AppleTvIp.Core.Controller
             Status(StatusCode.Ok, "Connected");
             ShowConnected(true);
             FetchApps();
-            NpStart();
+            NpGuard("AirPlay start", NpStart); // an AirPlay failure must not drop the remote
         }
 
         private void SessionFrame(byte type, byte[] header, byte[] payload)
