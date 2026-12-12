@@ -4,3 +4,4 @@
 *.dll binary
 *.cpz binary
 *.clz binary
+*.usp text eol=crlf

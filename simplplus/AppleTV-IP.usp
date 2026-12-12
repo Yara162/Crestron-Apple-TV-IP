@@ -1,0 +1,273 @@
+/*
+Apple TV IP - SIMPL+ module for Crestron 4-Series
+
+Controls an Apple TV over the network: remote keys, media controls, keyboard,
+app slots, PIN pairing, and (with Now_Playing on) what is playing, over AirPlay 2.
+All protocol work is in the SIMPL# library AppleTV-IP.clz, which must sit beside
+this file. Signal meanings: docs/JOINS.md. Setup: docs/SETUP.md.
+
+Version 1.0.0. MIT licence. https://github.com/Yara162/Crestron-Apple-TV-IP
+*/
+
+#SYMBOL_NAME "Apple TV IP"
+#CATEGORY "0" // see the Task 6 note in the build plan: replace with the media category id
+#DEFAULT_VOLATILE
+#ENABLE_STACK_CHECKING
+#USER_SIMPLSHARP_LIBRARY "AppleTV-IP"
+
+#HELP_BEGIN
+Apple TV IP (Smart Spaces WI) - controls an Apple TV over the network.
+Put AppleTV-IP.clz in the same folder as this module.
+Parameters: IP_Address (blank = find by Device_Name), Device_Name,
+  Now_Playing (1 = two-step pairing and Now Playing over AirPlay), Debug (1 = console log).
+Pairing: pulse Pair, then send the PIN shown on the TV to PIN$ (twice with Now_Playing on).
+Held inputs (Nav_Up .. Fast_Forward) press on rise and release on fall; others act on rise.
+App_Slot$ values in the first 5 seconds after start are ignored, so saved choices win.
+Full signal list: docs/JOINS.md in the project repository.
+#HELP_END
+
+// Join ids shared with the SIMPL# library (AppleTvIp.Core.Module.Joins). A test checks they match.
+#DEFINE_CONSTANT J_AppSlotCount 50
+#DEFINE_CONSTANT J_Connected 1
+#DEFINE_CONSTANT J_PinNeeded 2
+#DEFINE_CONSTANT J_AvailPlay 10
+#DEFINE_CONSTANT J_AvailPause 11
+#DEFINE_CONSTANT J_AvailNext 12
+#DEFINE_CONSTANT J_AvailPrevious 13
+#DEFINE_CONSTANT J_AvailFastForward 14
+#DEFINE_CONSTANT J_AvailRewind 15
+#DEFINE_CONSTANT J_AvailVolume 16
+#DEFINE_CONSTANT J_AvailSkipForward 17
+#DEFINE_CONSTANT J_AvailSkipBack 18
+#DEFINE_CONSTANT J_KeyboardActive 20
+#DEFINE_CONSTANT J_NpConnected 30
+#DEFINE_CONSTANT J_NpPlaying 31
+#DEFINE_CONSTANT J_NpShuffleOn 32
+#DEFINE_CONSTANT J_StatusCode 1
+#DEFINE_CONSTANT J_AppCount 2
+#DEFINE_CONSTANT J_NpPosition 10
+#DEFINE_CONSTANT J_NpDuration 11
+#DEFINE_CONSTANT J_NpProgress 12
+#DEFINE_CONSTANT J_NpRepeatState 13
+#DEFINE_CONSTANT J_Status 1
+#DEFINE_CONSTANT J_CredentialsOut 2
+#DEFINE_CONSTANT J_AirPlayCredentialsOut 3
+#DEFINE_CONSTANT J_DeviceNameOut 4
+#DEFINE_CONSTANT J_KeyboardText 5
+#DEFINE_CONSTANT J_NpStatus 10
+#DEFINE_CONSTANT J_NpApp 11
+#DEFINE_CONSTANT J_NpTitle 12
+#DEFINE_CONSTANT J_NpArtist 13
+#DEFINE_CONSTANT J_NpAlbum 14
+#DEFINE_CONSTANT J_NpGenre 15
+#DEFINE_CONSTANT J_NpState 16
+#DEFINE_CONSTANT J_NpPositionText 17
+#DEFINE_CONSTANT J_NpDurationText 18
+#DEFINE_CONSTANT J_AppNameBase 100
+#DEFINE_CONSTANT J_InstalledAppBase 200
+#DEFINE_CONSTANT J_InPair 1
+#DEFINE_CONSTANT J_InUnpair 2
+#DEFINE_CONSTANT J_InKeyUp 10
+#DEFINE_CONSTANT J_InKeyDown 11
+#DEFINE_CONSTANT J_InKeyLeft 12
+#DEFINE_CONSTANT J_InKeyRight 13
+#DEFINE_CONSTANT J_InKeySelect 14
+#DEFINE_CONSTANT J_InKeyMenu 15
+#DEFINE_CONSTANT J_InKeyHome 16
+#DEFINE_CONSTANT J_InKeyPlayPause 17
+#DEFINE_CONSTANT J_InKeyVolumeUp 18
+#DEFINE_CONSTANT J_InKeyVolumeDown 19
+#DEFINE_CONSTANT J_InKeyRewind 20
+#DEFINE_CONSTANT J_InKeyFastForward 21
+#DEFINE_CONSTANT J_InPrevious 30
+#DEFINE_CONSTANT J_InNext 31
+#DEFINE_CONSTANT J_InSkipBack 32
+#DEFINE_CONSTANT J_InSkipForward 33
+#DEFINE_CONSTANT J_InKeyboardBackspace 40
+#DEFINE_CONSTANT J_InKeyboardClear 41
+#DEFINE_CONSTANT J_InRefreshApps 50
+#DEFINE_CONSTANT J_InNpPlayPause 60
+#DEFINE_CONSTANT J_InNpPrevious 61
+#DEFINE_CONSTANT J_InNpNext 62
+#DEFINE_CONSTANT J_InNpRepeat 63
+#DEFINE_CONSTANT J_InNpShuffle 64
+#DEFINE_CONSTANT J_InAppLaunchBase 100
+#DEFINE_CONSTANT J_InNpSeek 1
+#DEFINE_CONSTANT J_InNpSeekProgress 2
+#DEFINE_CONSTANT J_InPin 1
+#DEFINE_CONSTANT J_InCredentials 2
+#DEFINE_CONSTANT J_InAirPlayCredentials 3
+#DEFINE_CONSTANT J_InKeyboardSet 4
+#DEFINE_CONSTANT J_InKeyboardAppend 5
+#DEFINE_CONSTANT J_InAppSlotBase 100
+
+DIGITAL_INPUT Pair, Unpair, Nav_Up, Nav_Down, Nav_Left, Nav_Right, Select, Menu, Home, Play_Pause, Volume_Up, Volume_Down, Rewind, Fast_Forward, Previous, Next, Skip_Back, Skip_Forward, Keyboard_Backspace, Keyboard_Clear, Refresh_Apps, NP_Play_Pause, NP_Previous, NP_Next, NP_Repeat, NP_Shuffle;
+DIGITAL_INPUT App_Launch[J_AppSlotCount];
+ANALOG_INPUT NP_Seek, NP_Seek_Progress;
+STRING_INPUT PIN$[8], Credentials$[600], AirPlay_Credentials$[600], Keyboard_Set$[255], Keyboard_Append$[64];
+STRING_INPUT App_Slot$[J_AppSlotCount][128];
+
+DIGITAL_OUTPUT Connected, PIN_Needed, Avail_Play, Avail_Pause, Avail_Next, Avail_Previous, Avail_Fast_Forward, Avail_Rewind, Avail_Volume, Avail_Skip_Forward, Avail_Skip_Back, Keyboard_Active, NP_Connected, NP_Playing, NP_Shuffle_On;
+ANALOG_OUTPUT Status_Code, App_Count, NP_Position, NP_Duration, NP_Progress, NP_Repeat_State;
+STRING_OUTPUT Status$, Credentials_Out$, AirPlay_Credentials_Out$, Device_Name_Out$, Keyboard_Text$, NP_Status$, NP_App$, NP_Title$, NP_Artist$, NP_Album$, NP_Genre$, NP_State$, NP_Position_Text$, NP_Duration_Text$;
+STRING_OUTPUT App_Name$[J_AppSlotCount];
+STRING_OUTPUT Installed_App$[J_AppSlotCount];
+
+STRING_PARAMETER IP_Address[64], Device_Name[64];
+INTEGER_PARAMETER Now_Playing, Debug;
+
+#BEGIN_PARAMETER_PROPERTIES Now_Playing, Debug
+    propValidUnits = unitDecimal;
+    propDefaultUnit = unitDecimal;
+    propBounds = 0d, 1d;
+    propDefaultValue = 0d;
+#END_PARAMETER_PROPERTIES
+
+AppleTvModule atv;
+
+// ------------------------------------------------------------------ outputs from the library
+
+callback function OnD(INTEGER id, INTEGER v)
+{
+    switch (id)
+    {
+        case (J_Connected): { Connected = v; }
+        case (J_PinNeeded): { PIN_Needed = v; }
+        case (J_AvailPlay): { Avail_Play = v; }
+        case (J_AvailPause): { Avail_Pause = v; }
+        case (J_AvailNext): { Avail_Next = v; }
+        case (J_AvailPrevious): { Avail_Previous = v; }
+        case (J_AvailFastForward): { Avail_Fast_Forward = v; }
+        case (J_AvailRewind): { Avail_Rewind = v; }
+        case (J_AvailVolume): { Avail_Volume = v; }
+        case (J_AvailSkipForward): { Avail_Skip_Forward = v; }
+        case (J_AvailSkipBack): { Avail_Skip_Back = v; }
+        case (J_KeyboardActive): { Keyboard_Active = v; }
+        case (J_NpConnected): { NP_Connected = v; }
+        case (J_NpPlaying): { NP_Playing = v; }
+        case (J_NpShuffleOn): { NP_Shuffle_On = v; }
+    }
+}
+
+callback function OnA(INTEGER id, INTEGER v)
+{
+    switch (id)
+    {
+        case (J_StatusCode): { Status_Code = v; }
+        case (J_AppCount): { App_Count = v; }
+        case (J_NpPosition): { NP_Position = v; }
+        case (J_NpDuration): { NP_Duration = v; }
+        case (J_NpProgress): { NP_Progress = v; }
+        case (J_NpRepeatState): { NP_Repeat_State = v; }
+    }
+}
+
+callback function OnT(INTEGER id, STRING v)
+{
+    if (id > J_InstalledAppBase && id <= J_InstalledAppBase + J_AppSlotCount)
+    {
+        Installed_App$[id - J_InstalledAppBase] = v;
+    }
+    else if (id > J_AppNameBase && id <= J_AppNameBase + J_AppSlotCount)
+    {
+        App_Name$[id - J_AppNameBase] = v;
+    }
+    else
+    {
+        switch (id)
+        {
+            case (J_Status): { Status$ = v; }
+            case (J_CredentialsOut): { Credentials_Out$ = v; }
+            case (J_AirPlayCredentialsOut): { AirPlay_Credentials_Out$ = v; }
+            case (J_DeviceNameOut): { Device_Name_Out$ = v; }
+            case (J_KeyboardText): { Keyboard_Text$ = v; }
+            case (J_NpStatus): { NP_Status$ = v; }
+            case (J_NpApp): { NP_App$ = v; }
+            case (J_NpTitle): { NP_Title$ = v; }
+            case (J_NpArtist): { NP_Artist$ = v; }
+            case (J_NpAlbum): { NP_Album$ = v; }
+            case (J_NpGenre): { NP_Genre$ = v; }
+            case (J_NpState): { NP_State$ = v; }
+            case (J_NpPositionText): { NP_Position_Text$ = v; }
+            case (J_NpDurationText): { NP_Duration_Text$ = v; }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ inputs to the library
+
+PUSH Pair { atv.Digital(J_InPair, 1); }
+PUSH Unpair { atv.Digital(J_InUnpair, 1); }
+
+// Held keys: press on rise, release on fall.
+PUSH Nav_Up { atv.Digital(J_InKeyUp, 1); }
+RELEASE Nav_Up { atv.Digital(J_InKeyUp, 0); }
+PUSH Nav_Down { atv.Digital(J_InKeyDown, 1); }
+RELEASE Nav_Down { atv.Digital(J_InKeyDown, 0); }
+PUSH Nav_Left { atv.Digital(J_InKeyLeft, 1); }
+RELEASE Nav_Left { atv.Digital(J_InKeyLeft, 0); }
+PUSH Nav_Right { atv.Digital(J_InKeyRight, 1); }
+RELEASE Nav_Right { atv.Digital(J_InKeyRight, 0); }
+PUSH Select { atv.Digital(J_InKeySelect, 1); }
+RELEASE Select { atv.Digital(J_InKeySelect, 0); }
+PUSH Menu { atv.Digital(J_InKeyMenu, 1); }
+RELEASE Menu { atv.Digital(J_InKeyMenu, 0); }
+PUSH Home { atv.Digital(J_InKeyHome, 1); }
+RELEASE Home { atv.Digital(J_InKeyHome, 0); }
+PUSH Play_Pause { atv.Digital(J_InKeyPlayPause, 1); }
+RELEASE Play_Pause { atv.Digital(J_InKeyPlayPause, 0); }
+PUSH Volume_Up { atv.Digital(J_InKeyVolumeUp, 1); }
+RELEASE Volume_Up { atv.Digital(J_InKeyVolumeUp, 0); }
+PUSH Volume_Down { atv.Digital(J_InKeyVolumeDown, 1); }
+RELEASE Volume_Down { atv.Digital(J_InKeyVolumeDown, 0); }
+PUSH Rewind { atv.Digital(J_InKeyRewind, 1); }
+RELEASE Rewind { atv.Digital(J_InKeyRewind, 0); }
+PUSH Fast_Forward { atv.Digital(J_InKeyFastForward, 1); }
+RELEASE Fast_Forward { atv.Digital(J_InKeyFastForward, 0); }
+
+PUSH Previous { atv.Digital(J_InPrevious, 1); }
+PUSH Next { atv.Digital(J_InNext, 1); }
+PUSH Skip_Back { atv.Digital(J_InSkipBack, 1); }
+PUSH Skip_Forward { atv.Digital(J_InSkipForward, 1); }
+PUSH Keyboard_Backspace { atv.Digital(J_InKeyboardBackspace, 1); }
+PUSH Keyboard_Clear { atv.Digital(J_InKeyboardClear, 1); }
+PUSH Refresh_Apps { atv.Digital(J_InRefreshApps, 1); }
+PUSH NP_Play_Pause { atv.Digital(J_InNpPlayPause, 1); }
+PUSH NP_Previous { atv.Digital(J_InNpPrevious, 1); }
+PUSH NP_Next { atv.Digital(J_InNpNext, 1); }
+PUSH NP_Repeat { atv.Digital(J_InNpRepeat, 1); }
+PUSH NP_Shuffle { atv.Digital(J_InNpShuffle, 1); }
+
+PUSH App_Launch { atv.Digital(J_InAppLaunchBase + GetLastModifiedArrayIndex(), 1); }
+
+CHANGE NP_Seek { atv.Analog(J_InNpSeek, NP_Seek); }
+CHANGE NP_Seek_Progress { atv.Analog(J_InNpSeekProgress, NP_Seek_Progress); }
+
+CHANGE PIN$ { atv.Text(J_InPin, PIN$); }
+CHANGE Credentials$ { atv.Text(J_InCredentials, Credentials$); }
+CHANGE AirPlay_Credentials$ { atv.Text(J_InAirPlayCredentials, AirPlay_Credentials$); }
+CHANGE Keyboard_Set$ { atv.Text(J_InKeyboardSet, Keyboard_Set$); }
+CHANGE Keyboard_Append$ { atv.Text(J_InKeyboardAppend, Keyboard_Append$); }
+
+CHANGE App_Slot$
+{
+    INTEGER i;
+    i = GetLastModifiedArrayIndex();
+    atv.Text(J_InAppSlotBase + i, App_Slot$[i]);
+}
+
+// ------------------------------------------------------------------ start-up
+
+Function Main()
+{
+    WaitForInitializationComplete();
+    // Outputs first, so nothing the module reports while starting is lost.
+    RegisterDelegate(atv, OnDigital, OnD);
+    RegisterDelegate(atv, OnAnalog, OnA);
+    RegisterDelegate(atv, OnText, OnT);
+    atv.Initialize(IP_Address, Device_Name, Now_Playing, Debug);
+    // A pairing wired into Credentials$ or AirPlay_Credentials$ may have arrived before the module
+    // was ready: send it again (the library ignores the credentials it already uses).
+    if (len(Credentials$) > 0) { atv.Text(J_InCredentials, Credentials$); }
+    if (len(AirPlay_Credentials$) > 0) { atv.Text(J_InAirPlayCredentials, AirPlay_Credentials$); }
+}

@@ -98,7 +98,7 @@ This list goes into `docs/JOINS.md` with a description per signal; it is what th
 
 | Inputs | Outputs |
 | --- | --- |
-| *held:* `Up`, `Down`, `Left`, `Right`, `Select`, `Menu`, `Home`, `Play_Pause`, `Volume_Up`, `Volume_Down`, `Rewind`, `Fast_Forward` | `Avail_Play`, `Avail_Pause`, `Avail_Next`, `Avail_Previous`, `Avail_Fast_Forward`, `Avail_Rewind`, `Avail_Volume`, `Avail_Skip_Forward`, `Avail_Skip_Back` |
+| *held:* `Nav_Up`, `Nav_Down`, `Nav_Left`, `Nav_Right` (SIMPL+ reserves `Left` and `Right` as function names, so all four arrows carry a `Nav_` prefix), `Select`, `Menu`, `Home`, `Play_Pause`, `Volume_Up`, `Volume_Down`, `Rewind`, `Fast_Forward` | `Avail_Play`, `Avail_Pause`, `Avail_Next`, `Avail_Previous`, `Avail_Fast_Forward`, `Avail_Rewind`, `Avail_Volume`, `Avail_Skip_Forward`, `Avail_Skip_Back` |
 | `Previous`, `Next`, `Skip_Back`, `Skip_Forward` | |
 
 **Keyboard**
