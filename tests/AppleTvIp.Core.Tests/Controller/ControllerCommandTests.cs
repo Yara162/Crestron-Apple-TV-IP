@@ -27,7 +27,7 @@ public class ControllerCommandTests
     private static void SetApps(ControllerHarness h, params (string Id, string Name)[] apps) =>
         h.Peer.Responders["FetchLaunchableApplicationsEvent"] = _ => Apps(apps);
 
-    private static byte[] Archive(string text)
+    internal static byte[] Archive(string text)
     {
         BplistDict D(params (string, object)[] kv)
         {
@@ -49,7 +49,7 @@ public class ControllerCommandTests
     }
 
     /// <summary>The Apple TV's text field: answers _tiStart with the text its _tiC events built so far.</summary>
-    private static Func<string> Field(ControllerHarness h, bool focused = true)
+    internal static Func<string> Field(ControllerHarness h, bool focused = true)
     {
         string Text()
         {

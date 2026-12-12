@@ -34,6 +34,7 @@ namespace AppleTvIp.Core.Module
         private readonly HashSet<ushort> _down = new HashSet<ushort>();
         // Slot input is ignored until Started() and then for the window; cleared by a scheduler timer.
         private volatile bool _slotsLocked = true;
+        private int _startGeneration;
         private AppleTvController _controller;
 
         public ModuleBridge(IJoinSink sink, IScheduler scheduler)
@@ -50,8 +51,13 @@ namespace AppleTvIp.Core.Module
         /// <summary>The host started the controller: the start-up window opens now.</summary>
         public void Started()
         {
+            int generation = System.Threading.Interlocked.Increment(ref _startGeneration);
             _slotsLocked = true;
-            _scheduler.After(StartupWindow, () => _slotsLocked = false);
+            // A later Started() restarts the window: the earlier timer must not unlock it.
+            _scheduler.After(StartupWindow, () =>
+            {
+                if (generation == System.Threading.Volatile.Read(ref _startGeneration)) _slotsLocked = false;
+            });
         }
 
         // ------------------------------------------------------------ text and numbers
@@ -200,21 +206,22 @@ namespace AppleTvIp.Core.Module
         /// </summary>
         public void DigitalIn(ushort id, bool value)
         {
-            var c = Current;
             bool isKey = KeyFor(id, out var key);
             bool isHeld = isKey || id == Joins.InKeyRewind || id == Joins.InKeyFastForward;
             if (isHeld)
             {
+                // The controller only posts, so calling it under the lock keeps press and release in order.
                 lock (_lock)
                 {
+                    if (_controller == null) return; // nothing is remembered, so a later release has no press to pair with
                     if (value ? !_down.Add(id) : !_down.Remove(id)) return;
+                    if (isKey) _controller.Key(key, value);
+                    else if (id == Joins.InKeyRewind) _controller.Rewind(value);
+                    else _controller.FastForward(value);
                 }
-                if (c == null) return;
-                if (isKey) c.Key(key, value);
-                else if (id == Joins.InKeyRewind) c.Rewind(value);
-                else c.FastForward(value);
                 return;
             }
+            var c = Current;
             if (!value || c == null) return;
             if (id > Joins.InAppLaunchBase && id <= Joins.InAppLaunchBase + Joins.AppSlotCount)
             {

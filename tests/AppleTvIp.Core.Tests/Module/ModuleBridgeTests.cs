@@ -1,3 +1,4 @@
+using AppleTvIp.Core.AirPlay;
 using AppleTvIp.Core.Codec;
 using AppleTvIp.Core.Controller;
 using AppleTvIp.Core.Module;
@@ -187,25 +188,150 @@ public class ModuleBridgeTests
     }
 
     [Fact]
-    public void Keyboard_and_text_inputs_map_and_blank_text_is_ignored()
+    public void Keyboard_inputs_each_do_their_own_operation_and_blanks_are_ignored()
     {
         var (h, b) = ConnectedBridge();
-        // No text field is up, so each keyboard call that reaches the controller logs "no text field".
-        int Seen() { lock (h.Log.Lines) return h.Log.Lines.Count(l => l.Contains("no text field")); }
+        var text = ControllerCommandTests.Field(h);
         b.TextIn(Joins.InKeyboardAppend, ""); // ignored
         b.TextIn(Joins.InPin, "  "); // ignored
         b.TextIn(Joins.InCredentials, ""); // ignored
         b.TextIn(Joins.InAirPlayCredentials, ""); // ignored
         h.Pump();
-        Assert.Equal(0, Seen());
-        b.TextIn(Joins.InKeyboardAppend, "A");
-        b.TextIn(Joins.InKeyboardSet, "abc");
+        Assert.Empty(h.Peer.Named("_tiC"));
+
+        b.TextIn(Joins.InKeyboardSet, "ab");
+        h.Pump();
+        Assert.Equal("ab", text());
+        b.TextIn(Joins.InKeyboardAppend, "c");
+        h.Pump();
+        Assert.Equal("abc", text());
         b.DigitalIn(Joins.InKeyboardBackspace, true);
-        b.DigitalIn(Joins.InKeyboardBackspace, false);
+        b.DigitalIn(Joins.InKeyboardBackspace, false); // the fall does nothing
+        h.Pump();
+        Assert.Equal("ab", text());
         b.DigitalIn(Joins.InKeyboardClear, true);
         h.Pump();
-        Assert.True(Seen() >= 1);
+        Assert.Equal("", text());
         Assert.Single(h.Tcp.Connections);
+    }
+
+    private static NowPlaying Track(ControllerHarness h) => new()
+    {
+        App = "Music", Bundle = "com.apple.TVMusic", Title = "T", State = Mrp.State.Playing, Duration = 120, Elapsed = 10,
+        Timestamp = h.UnixNow - Mrp.CocoaEpoch, Rate = 1.0, RepeatMode = Mrp.Repeat.All, ShuffleMode = Mrp.Shuffle.Off,
+        CanToggle = true, CanNext = true, CanPrevious = true, CanSeek = true, CanRepeat = true, CanShuffle = true,
+    };
+
+    private static (int Cmd, ProtoFields Options) Mrp1(byte[] raw)
+    {
+        var f = Protobuf.Decode(raw);
+        var inner = Protobuf.Msg(f, 6);
+        return ((int)Protobuf.Int(inner, 1).Value, Protobuf.Msg(inner, 2));
+    }
+
+    private static (ControllerHarness H, ModuleBridge B) NowPlayingBridge()
+    {
+        var h = ControllerHarness.Connected(nowPlaying: true, airPlayCredentials: ControllerHarness.ValidCreds);
+        h.AirPlay.Ready();
+        h.AirPlay.Show(Track(h));
+        h.Run();
+        var b = new ModuleBridge(new Sink(), h.Scheduler) { Controller = h.Controller };
+        b.Started();
+        return (h, b);
+    }
+
+    [Fact]
+    public void Now_playing_digitals_each_send_their_own_mrp_command()
+    {
+        var (h, b) = NowPlayingBridge();
+        var ap = h.AirPlay;
+        void Press(ushort id) { b.DigitalIn(id, true); b.DigitalIn(id, false); h.Run(); }
+        ap.Sent.Clear();
+        Press(Joins.InNpPlayPause);
+        Press(Joins.InNpPrevious);
+        Press(Joins.InNpNext);
+        Press(Joins.InNpRepeat);
+        Press(Joins.InNpShuffle);
+        var sent = ap.Sent.Select(Mrp1).ToList();
+        Assert.Equal(new[] { Mrp.Cmd.Toggle, Mrp.Cmd.Previous, Mrp.Cmd.Next, Mrp.Cmd.ChangeRepeat, Mrp.Cmd.ChangeShuffle }, sent.Select(x => x.Cmd).ToArray());
+        Assert.Equal(Mrp.Repeat.One, Protobuf.Int(sent[3].Options, 10)); // All -> One
+        Assert.Equal(Mrp.Shuffle.Songs, Protobuf.Int(sent[4].Options, 11)); // Off -> Songs
+    }
+
+    [Fact]
+    public void Seek_inputs_map_seconds_and_progress_separately()
+    {
+        var (h, b) = NowPlayingBridge();
+        var ap = h.AirPlay;
+        ap.Sent.Clear();
+        b.AnalogIn(Joins.InNpSeek, 30);
+        b.AnalogIn(Joins.InNpSeekProgress, 32768);
+        h.Run();
+        var seconds = ap.Sent.Select(r => { var (c, o) = Mrp1(r); Assert.Equal(Mrp.Cmd.Seek, c); return Protobuf.Double(o, 9).Value; }).ToList();
+        Assert.Equal(2, seconds.Count);
+        Assert.Equal(30.0, seconds[0], 9);
+        Assert.Equal(32768 / 65535.0 * 120, seconds[1], 9);
+    }
+
+    [Fact]
+    public void Pair_and_Unpair_inputs_reach_the_controller()
+    {
+        var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format());
+        var b = new ModuleBridge(new Sink(), h.Scheduler) { Controller = h.Controller };
+        h.Start();
+        b.DigitalIn(Joins.InPair, false); // a fall alone does nothing
+        h.Run();
+        Assert.NotEqual("Pairing… starting", h.View.StatusText);
+        b.DigitalIn(Joins.InPair, true);
+        h.Run();
+        h.AnswerDiscovery();
+        Assert.Equal("Pairing… starting", h.View.StatusText);
+        b.DigitalIn(Joins.InUnpair, true);
+        h.Run();
+        Assert.Equal("", h.View.CredentialsShown);
+        Assert.Equal("Not paired", h.View.StatusText);
+        Assert.False(h.Files.Files.ContainsKey(h.StorageKey + ".txt"));
+    }
+
+    [Fact]
+    public void Refresh_apps_input_fetches_the_app_list_again()
+    {
+        var (h, b) = ConnectedBridge();
+        int before = h.Peer.Named("FetchLaunchableApplicationsEvent").Count;
+        b.DigitalIn(Joins.InRefreshApps, true);
+        b.DigitalIn(Joins.InRefreshApps, false);
+        h.Pump();
+        Assert.Equal(before + 1, h.Peer.Named("FetchLaunchableApplicationsEvent").Count);
+    }
+
+    [Fact]
+    public void A_second_Started_restarts_the_window_and_the_first_timer_does_not_unlock_early()
+    {
+        var (h, file) = SavedSlotsHarness();
+        var b = new ModuleBridge(new Sink(), h.Scheduler) { Controller = h.Controller };
+        b.Started();
+        h.Advance(3);
+        b.Started();
+        h.Advance(2.5); // 5.5 s after the first, 2.5 s after the second
+        b.TextIn(Joins.InAppSlotBase + 1, "Netflix");
+        h.Pump();
+        Assert.Equal("TV", h.View.AppSlots[1]);
+        h.Advance(2.6); // 8.1 s after the first, 5.1 s after the second
+        b.TextIn(Joins.InAppSlotBase + 1, "Netflix");
+        h.Pump();
+        Assert.Equal("Netflix", h.View.AppSlots[1]);
+    }
+
+    [Fact]
+    public void A_release_without_a_press_the_bridge_acted_on_is_not_sent()
+    {
+        var h = ControllerHarness.Connected();
+        var b = new ModuleBridge(new Sink(), h.Scheduler);
+        b.DigitalIn(Joins.InKeyUp, true); // no controller yet: dropped, not remembered
+        b.Controller = h.Controller;
+        b.DigitalIn(Joins.InKeyUp, false);
+        h.Pump();
+        Assert.Empty(h.Peer.Named("_hidC"));
     }
 
     [Fact]
