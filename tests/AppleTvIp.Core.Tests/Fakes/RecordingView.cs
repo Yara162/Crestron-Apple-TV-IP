@@ -21,6 +21,7 @@ public sealed class RecordingView : IControllerView
     public string KeyboardText { get; private set; }
     public Dictionary<int, string> AppSlots { get; } = new();
     public IReadOnlyList<string> InstalledAppsShown { get; private set; }
+    public int AppCountShown { get; private set; } = -1;
     public string AirPlayCredentialsShown { get; private set; }
     public bool NowPlayingConnectedShown { get; private set; }
     public string NowPlayingStatusText { get; private set; }
@@ -82,6 +83,8 @@ public sealed class RecordingView : IControllerView
     public void AppSlot(int slot, string name) => AppSlots[slot] = name;
 
     public void InstalledApps(IReadOnlyList<string> names) => InstalledAppsShown = names;
+
+    public void AppCount(int installed) => AppCountShown = installed;
 
     public void AirPlayCredentials(string text) => AirPlayCredentialsShown = text;
 

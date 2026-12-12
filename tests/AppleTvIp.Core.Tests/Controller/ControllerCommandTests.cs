@@ -288,6 +288,30 @@ public class ControllerCommandTests
     }
 
     [Fact]
+    public void App_count_reports_every_installed_app_beyond_the_slot_count()
+    {
+        var h = new ControllerHarness(savedCredentials: AppleTvIp.Core.Tests.Companion.FakeAppleTvSide.Creds().Format(), appSlots: 50);
+        h.Start();
+        h.AnswerDiscovery();
+        h.Accept();
+        h.Peer.Responders["FetchLaunchableApplicationsEvent"] = _ =>
+            Apps(Enumerable.Range(1, 106).Select(i => ("com.example.app" + i, "App " + i)).ToArray());
+        h.Pump();
+        Assert.Equal(106, h.View.AppCountShown);
+        Assert.Equal(50, h.View.InstalledAppsShown.Count);
+    }
+
+    [Fact]
+    public void Undefined_media_flag_bits_are_masked()
+    {
+        var h = ConnectedController();
+        var c = new OpackDict();
+        c["_mcF"] = 463L; // 0x1CF: 0x40 and 0x80 are not defined
+        Send(h, "_iMC", c);
+        Assert.Equal((MediaFlags)(463 & ~0xC0), h.View.AvailabilityShown);
+    }
+
+    [Fact]
     public void Saved_slots_show_their_names_at_Start_before_the_list_arrives()
     {
         var h = new ControllerHarness(savedCredentials: AppleTvIp.Core.Tests.Companion.FakeAppleTvSide.Creds().Format());

@@ -19,6 +19,8 @@ namespace AppleTvIp.Core.Controller
         void AppSlot(int slot, string name);
         /// <summary>Installed app labels in pre-fill order, capped at <see cref="ControllerOptions.AppSlots"/>.</summary>
         void InstalledApps(IReadOnlyList<string> names);
+        /// <summary>The number of installed apps, uncapped (sent with <see cref="InstalledApps"/>).</summary>
+        void AppCount(int installed);
         /// <summary>The AirPlay credential string in use ("" when not paired for Now Playing).</summary>
         void AirPlayCredentials(string text);
         /// <summary>The AirPlay (Now Playing) session is up.</summary>

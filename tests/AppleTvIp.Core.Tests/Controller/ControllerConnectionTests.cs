@@ -170,6 +170,27 @@ public class ControllerConnectionTests
     }
 
     [Fact]
+    public void Re_sent_identical_credentials_do_not_reconnect()
+    {
+        var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format());
+        h.Start();
+        h.AnswerDiscovery();
+        h.Accept();
+        h.Pump();
+        Assert.True(h.View.IsConnected);
+        Assert.Single(h.Tcp.Connections);
+        string shown = h.View.CredentialsShown;
+        Assert.NotEqual("", shown);
+        h.Files.Files.Clear();
+        h.Controller.SetCredentials("  " + shown.ToUpperInvariant() + " \n");
+        h.Run();
+        h.Advance(5);
+        Assert.Single(h.Tcp.Connections);
+        Assert.True(h.View.IsConnected);
+        Assert.Empty(h.Files.Files);
+    }
+
+    [Fact]
     public void Pair_pressed_before_the_startup_connect_is_not_cut_off()
     {
         var h = new ControllerHarness();

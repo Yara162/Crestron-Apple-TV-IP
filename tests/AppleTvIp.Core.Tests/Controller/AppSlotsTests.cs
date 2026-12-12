@@ -80,6 +80,26 @@ public class AppSlotsTests
     }
 
     [Fact]
+    public void Assign_accepts_a_bundle_id_before_the_list_arrives()
+    {
+        var a = new AppSlots(3);
+        Assert.True(a.Assign(1, "  com.netflix.Netflix "));
+        Assert.Equal("com.netflix.Netflix", a.Slot(1).Id);
+        Assert.True(a.Slot(1).Installed, "a saved app counts as installed until the list arrives");
+        Assert.False(a.Assign(2, "Netflix"), "names need the list");
+        Assert.False(a.Assign(2, "my app.name"), "no spaces");
+        Assert.Null(a.Slot(2).Id);
+        Assert.Equal("01=com.netflix.Netflix\n", a.Save());
+        a.SetList(new List<KeyValuePair<string, string>> { new("com.netflix.Netflix", "Netflix") });
+        Assert.True(a.Slot(1).Installed);
+        Assert.Equal("Netflix", a.Slot(1).Name);
+        var b = new AppSlots(3);
+        Assert.True(b.Assign(1, "com.gone.App"));
+        b.SetList(new List<KeyValuePair<string, string>> { new("com.netflix.Netflix", "Netflix") });
+        Assert.False(b.Slot(1).Installed, "not in the list once it arrives");
+    }
+
+    [Fact]
     public void Assign_accepts_bundle_id_label_or_name()
     {
         var a = new AppSlots(4);

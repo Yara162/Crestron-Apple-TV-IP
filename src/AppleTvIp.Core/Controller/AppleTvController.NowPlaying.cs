@@ -120,6 +120,11 @@ namespace AppleTvIp.Core.Controller
                 NpStatus("AirPlay credentials invalid");
                 return;
             }
+            if (creds.Format() == _airPlayText)
+            {
+                Log("AirPlay credentials unchanged: ignored");
+                return;
+            }
             SaveAirPlay(creds);
             if (_state == State.Ready) NpStart();
             else NpStatus(NpIdleText());

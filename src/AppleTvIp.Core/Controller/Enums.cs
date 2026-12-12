@@ -27,6 +27,8 @@ namespace AppleTvIp.Core.Controller
         Volume = 0x100,
         SkipForward = 0x200,
         SkipBackward = 0x400,
+        /// <summary>Every defined bit; anything else in _mcF is masked off.</summary>
+        All = Play | Pause | Next | Previous | FastForward | Rewind | Volume | SkipForward | SkipBackward,
     }
 
     /// <summary>Companion HID buttons (_hidC codes).</summary>

@@ -149,7 +149,7 @@ namespace AppleTvIp.Core.Controller
                 if (g != _generation) return;
                 var d = content as OpackDict;
                 object f = d == null ? null : d["_mcF"];
-                if (f is long || f is int || f is OpackSized) ShowFlags((MediaFlags)(int)Opack.Int(f));
+                if (f is long || f is int || f is OpackSized) ShowFlags((MediaFlags)((int)Opack.Int(f) & (int)MediaFlags.All));
             });
             session.OnEvent("_tiStarted", (content, _) =>
             {
@@ -219,7 +219,9 @@ namespace AppleTvIp.Core.Controller
                 if (labels.Count >= _appCount) break;
                 labels.Add(app.Label);
             }
+            int installed = _slots.Installed().Count;
             ToView("InstalledApps", v => v.InstalledApps(labels));
+            ToView("AppCount", v => v.AppCount(installed));
         }
 
         private void FetchApps()

@@ -56,6 +56,7 @@ internal static class Program
             Out($"InstalledApps({names.Count}): " + string.Join(", ", names) + $" ({_emptySlots} empty AppSlot calls not shown)");
         }
 
+        public void AppCount(int installed) => Out($"AppCount({installed})");
         public void AirPlayCredentials(string text) => Out($"AirPlayCredentials({(text.Length == 0 ? "\"\"" : "<" + text.Length + " chars>")})");
         public void NowPlayingConnected(bool on) => Out($"NowPlayingConnected({on})");
         public void NowPlayingStatus(string text) => Out($"NowPlayingStatus(\"{text}\")");

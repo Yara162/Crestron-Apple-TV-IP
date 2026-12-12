@@ -201,7 +201,7 @@ internal sealed class ControllerHarness
     /// <param name="nowPlaying">The Now Playing option: AirPlay sessions are <see cref="FakeAirPlaySession"/>s.</param>
     /// <param name="savedAirPlayCredentials">Put in the AirPlay credential file before the start.</param>
     public ControllerHarness(string ipAddress = "", string deviceName = "Living Room", string savedCredentials = null,
-        Func<ManualScheduler, IScheduler> wrapScheduler = null, bool nowPlaying = false, string savedAirPlayCredentials = null)
+        Func<ManualScheduler, IScheduler> wrapScheduler = null, bool nowPlaying = false, string savedAirPlayCredentials = null, int? appSlots = null)
     {
         Scheduler = new ManualScheduler();
         Tcp = new FakeTcpConnector(Scheduler);
@@ -210,6 +210,7 @@ internal sealed class ControllerHarness
         Log = new ListLog();
         View = new RecordingView();
         Options = new ControllerOptions { IpAddress = ipAddress, DeviceName = deviceName, NowPlaying = nowPlaying };
+        if (appSlots.HasValue) Options.AppSlots = appSlots.Value;
         if (savedCredentials != null)
         {
             Files.Files[StorageKey + ".txt"] = savedCredentials;

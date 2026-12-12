@@ -135,11 +135,18 @@ namespace AppleTvIp.Core.Controller
                 if (id == null)
                     foreach (var a in installed)
                         if (string.Equals(a.Name, text, StringComparison.OrdinalIgnoreCase)) { id = a.BundleId; break; }
+                if (id == null && _list == null && text.IndexOf('.') >= 0 && !HasWhitespace(text)) id = text; // exact bundle id, before the list
                 if (id == null) return false;
             }
             if (_ids[slot] == id) return false;
             _ids[slot] = id;
             return true;
+        }
+
+        private static bool HasWhitespace(string s)
+        {
+            foreach (char ch in s) if (char.IsWhiteSpace(ch)) return true;
+            return false;
         }
 
         /// <summary>The slot (1-based), or null when out of range.</summary>

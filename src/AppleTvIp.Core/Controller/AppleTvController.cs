@@ -174,6 +174,11 @@ namespace AppleTvIp.Core.Controller
                 Status(StatusCode.Compromised, "Credentials invalid");
                 return;
             }
+            if (creds.Format() == _credentialsText)
+            {
+                Log("credentials unchanged: ignored");
+                return;
+            }
             Save(creds);
             _attempt = 0;
             if (_running) ConnectNow();
