@@ -15,7 +15,7 @@ Feature parity with Q-SYS 1.3.0 (see `docs/SETUP.md` in the Q-SYS repo for the b
 - Discovery by IP address, or by Apple TV name over mDNS when the IP is blank.
 - PIN pairing started from the program. With Now Playing on, two steps: PIN 1 of 2 pairs Companion, PIN 2 of 2 pairs AirPlay. If step 2 fails, the remote still works.
 - Pairing keys kept on the processor, so a program load or reboot reconnects without re-pairing (about 0.5 s on Q-SYS). Unpair forgets them.
-- Credentials as a pyatv-format string (`hex(ltpk):hex(ltsk):hex(atv_id):hex(client_id)`), readable and pasteable, so a pyatv or Q-SYS pairing can be moved over.
+- Credentials as a pyatv-format string (`hex(ltpk):hex(ltsk):hex(atv_id):hex(client_id)`), readable and pasteable, so a pyatv or Q-SYS pairing can be moved over. A pairing in this form (about 275 characters) does not fit a SIMPL+ string output (255), so `Credentials_Out$` and `AirPlay_Credentials_Out$` carry a compact form, `atv1:` plus base64 fields (about 190 characters); `Credentials$` and `AirPlay_Credentials$` accept either form, and the files saved on the processor stay in pyatv's form.
 - Remote: d-pad, Select, Menu, Home, Play/Pause, Previous, Next, skip back/forward 10 s, rewind and fast-forward (held), Volume up/down (held keys behave like the Apple TV remote), with available-control feedback from `_iMC`.
 - Keyboard: type into the Apple TV's open text field; text-field-active feedback and current field text.
 - Apps: up to 50 app slots, pre-filled from the installed apps in the same priority order as Q-SYS (TV, YouTube, Netflix, Plex, Disney+, Prime Video, HBO Max, Hulu, Paramount+, Peacock, Music, Spotify, then the rest), with assignments saved on the processor and a Refresh.
