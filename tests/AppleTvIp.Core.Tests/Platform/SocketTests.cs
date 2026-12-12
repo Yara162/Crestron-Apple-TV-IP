@@ -52,6 +52,28 @@ public class SocketTests
     }
 
     [Fact]
+    public void Tcp_reports_its_local_address_after_connect()
+    {
+        using var scheduler = new SerialScheduler(new ListLog());
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            var handler = new QueueHandler();
+            var conn = new SocketTcpConnector(scheduler).Connect("127.0.0.1", port, handler);
+            using var server = listener.AcceptTcpClient();
+            Assert.Equal("connected", handler.Next());
+            Assert.Equal("127.0.0.1", conn.LocalAddress);
+            conn.Close();
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    [Fact]
     public void Tcp_close_by_us_makes_no_further_handler_call()
     {
         using var scheduler = new SerialScheduler(new ListLog());

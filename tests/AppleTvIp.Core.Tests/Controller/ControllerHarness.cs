@@ -417,6 +417,8 @@ internal sealed class LoopbackAppleTv : ITcpConnector, IUdpFactory
         private readonly ITcpHandler _handler;
         private volatile bool _closed;
 
+        public string LocalAddress => "10.0.2.89";
+
         public Connection(IScheduler scheduler, AppleTvPeer peer, ITcpHandler handler)
         {
             _scheduler = scheduler;

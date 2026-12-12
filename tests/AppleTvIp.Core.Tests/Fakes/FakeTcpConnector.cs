@@ -35,6 +35,7 @@ public sealed class FakeTcpConnection : ITcpConnection
     public int Port { get; }
     public List<byte[]> Written { get; } = new();
     public bool Closed { get; private set; }
+    public string LocalAddress { get; set; } = "10.0.2.89";
 
     public void Write(byte[] data) => Written.Add(data);
 

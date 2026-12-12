@@ -15,12 +15,21 @@ namespace AppleTvIp.Core.Companion
     {
         private readonly Credentials _creds;
         private readonly IRandomSource _random;
-        private byte[] _secret, _public;
+        private readonly bool _airplay;
+        private byte[] _secret, _public, _shared;
 
-        public PairVerify(Credentials creds, IRandomSource random)
+        public PairVerify(Credentials creds, IRandomSource random) : this(creds, random, false) { }
+
+        /// <summary>
+        /// With <paramref name="airplay"/> M1 and the result of OnM2 are raw TLV8 bodies for HTTP,
+        /// the byte[] overloads take the raw TLV8 reply, and the channel keys come from
+        /// <see cref="Derive"/> (OutKey and InKey are not set).
+        /// </summary>
+        public PairVerify(Credentials creds, IRandomSource random, bool airplay)
         {
             _creds = creds;
             _random = random;
+            _airplay = airplay;
         }
 
         /// <summary>Key for frames we send (set by <see cref="OnM2"/>, final after <see cref="OnM4"/>).</summary>
@@ -28,20 +37,23 @@ namespace AppleTvIp.Core.Companion
         /// <summary>Key for frames we receive.</summary>
         public byte[] InKey { get; private set; }
 
-        /// <summary>The PV_Start frame.</summary>
+        /// <summary>The PV_Start frame (AirPlay: the raw TLV8 body).</summary>
         public byte[] M1()
         {
             _secret = _random.Bytes(32);
             _public = X25519.PublicKey(_secret);
-            return AuthFrame(FrameType.PvStart,
+            return Wrap(_airplay, FrameType.PvStart,
                 new[] { Item(Tlv8Type.State, new byte[] { 1 }), Item(Tlv8Type.PublicKey, _public) }, "_auTy", 4);
         }
 
         /// <summary>Checks the Apple TV's M2 and returns our M3 frame.</summary>
-        public byte[] OnM2(OpackDict msg)
+        public byte[] OnM2(OpackDict msg) => HandleM2(PairingData(msg));
+
+        public byte[] OnM2(byte[] tlv) => HandleM2(TlvData(tlv));
+
+        private byte[] HandleM2(System.Collections.Generic.Dictionary<byte, byte[]> items)
         {
             if (_secret == null) throw new InvalidOperationException("OnM2 before M1");
-            var items = PairingData(msg);
             if (ErrorCode(items) >= 0) throw new PairingException("Pair required");
             items.TryGetValue(Tlv8Type.PublicKey, out var atvPublic);
             items.TryGetValue(Tlv8Type.EncryptedData, out var encrypted);
@@ -68,15 +80,36 @@ namespace AppleTvIp.Core.Companion
             byte[] inner = Tlv8.Encode(new[] { Item(Tlv8Type.Identifier, _creds.ClientId), Item(Tlv8Type.Signature, ourSignature) });
             byte[] m3 = Aead.Seal(key, Aead.LabelNonce("PV-Msg03"), inner, new byte[0]);
 
-            OutKey = Hkdf.Key(new byte[0], Ascii("ClientEncrypt-main"), shared);
-            InKey = Hkdf.Key(new byte[0], Ascii("ServerEncrypt-main"), shared);
-            return AuthFrame(FrameType.PvNext, new[] { Item(Tlv8Type.State, new byte[] { 3 }), Item(Tlv8Type.EncryptedData, m3) }, null, 0);
+            _shared = shared;
+            if (!_airplay)
+            {
+                OutKey = Hkdf.Key(new byte[0], Ascii("ClientEncrypt-main"), shared);
+                InKey = Hkdf.Key(new byte[0], Ascii("ServerEncrypt-main"), shared);
+            }
+            return Wrap(_airplay, FrameType.PvNext, new[] { Item(Tlv8Type.State, new byte[] { 3 }), Item(Tlv8Type.EncryptedData, m3) }, null, 0);
         }
 
-        public void OnM4(OpackDict msg)
+        public void OnM4(OpackDict msg) => HandleM4(PairingData(msg));
+
+        public void OnM4(byte[] tlv) => HandleM4(TlvData(tlv));
+
+        private static void HandleM4(System.Collections.Generic.Dictionary<byte, byte[]> items)
         {
-            var items = PairingData(msg);
             if (ErrorCode(items) >= 0) throw new PairingException("Pair required");
+        }
+
+        /// <summary>
+        /// HKDF-SHA512 channel keys over the verify shared secret (pyatv verify2): { outKey, inKey }.
+        /// Valid after OnM2.
+        /// </summary>
+        public byte[][] Derive(string salt, string outInfo, string inInfo)
+        {
+            if (_shared == null) throw new InvalidOperationException("Derive before OnM2");
+            return new[]
+            {
+                Hkdf.Key(Ascii(salt), Ascii(outInfo), _shared),
+                Hkdf.Key(Ascii(salt), Ascii(inInfo), _shared),
+            };
         }
     }
 }

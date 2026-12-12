@@ -258,4 +258,71 @@ public class PairingTests
         Assert.False(atv.PinAccepted);
         Assert.Equal("Wrong PIN", Assert.Throws<PairingException>(() => s.OnM4(reply)).Message);
     }
+
+    // ---------------------------------------------------------------- AirPlay mode
+
+    private static byte[] AsFrame(byte type, byte[] tlv)
+    {
+        var d = new OpackDict();
+        d["_pd"] = tlv;
+        return Reply(type, d);
+    }
+
+    [Fact]
+    public void Airplay_setup_M1_is_a_raw_TLV_body_method_0_state_1()
+    {
+        byte[] body = new PairSetup(NoRandom, airplay: true).M1();
+        Assert.Equal(Tlv8.Encode(new[]
+        {
+            new KeyValuePair<byte, byte[]>(Tlv8Type.Method, new byte[] { 0 }),
+            new KeyValuePair<byte, byte[]>(Tlv8Type.State, new byte[] { 1 }),
+        }), body);
+    }
+
+    [Fact]
+    public void Airplay_verify_sends_raw_TLV_and_derives_the_channel_keys()
+    {
+        var v = new PairVerify(Creds(), NoRandom_Secret(), airplay: true);
+        byte[] m1 = v.M1();
+        var m1Items = Tlv8.Decode(m1);
+        Assert.Equal(new byte[] { 1 }, m1Items[Tlv8Type.State]);
+
+        var atv = new FakeAppleTvSide();
+        byte[] m2 = (byte[])atv.VerifyM2(AsFrame(FrameType.PvStart, m1))["_pd"];
+        byte[] m3 = v.OnM2(m2);
+        var items = Tlv8.Decode(m3);
+        Assert.Equal(new byte[] { 3 }, items[Tlv8Type.State]);
+        byte[] m4 = (byte[])atv.VerifyM4(AsFrame(FrameType.PvNext, m3))["_pd"];
+        Assert.True(atv.ClientSignatureValid);
+        v.OnM4(m4);
+
+        byte[][] keys = v.Derive("Control-Salt", "Control-Write-Encryption-Key", "Control-Read-Encryption-Key");
+        byte[] shared = X25519.SharedSecret(Enumerable.Repeat((byte)7, 32).ToArray(), X25519.PublicKey(Enumerable.Repeat((byte)0x0B, 32).ToArray()));
+        Assert.Equal(Hkdf.Key(Ascii("Control-Salt"), Ascii("Control-Write-Encryption-Key"), shared), keys[0]);
+        Assert.Equal(Hkdf.Key(Ascii("Control-Salt"), Ascii("Control-Read-Encryption-Key"), shared), keys[1]);
+    }
+
+    [Fact]
+    public void Airplay_M5_names_the_plugin()
+    {
+        var s = new PairSetup(VectorRandom(PairingIdBytes), airplay: true);
+        s.OnM2(Tlv8.Encode(new[]
+        {
+            new KeyValuePair<byte, byte[]>(Tlv8Type.State, new byte[] { 2 }),
+            new KeyValuePair<byte, byte[]>(Tlv8Type.Salt, B("salt")),
+            new KeyValuePair<byte, byte[]>(Tlv8Type.PublicKey, B("B")),
+        }));
+        s.M3(SrpV.GetProperty("pin").GetString()!);
+        s.OnM4(Tlv8.Encode(new[]
+        {
+            new KeyValuePair<byte, byte[]>(Tlv8Type.State, new byte[] { 4 }),
+            new KeyValuePair<byte, byte[]>(Tlv8Type.Proof, B("M2")),
+        }));
+        byte[] sessionKey = Hkdf.Key(Ascii("Pair-Setup-Encrypt-Salt"), Ascii("Pair-Setup-Encrypt-Info"), B("K"));
+        var items = Tlv8.Decode(s.M5());
+        Assert.Equal(new byte[] { 5 }, items[Tlv8Type.State]);
+        var inner = Tlv8.Decode(Aead.Open(sessionKey, Aead.LabelNonce("PS-Msg05"), items[Tlv8Type.EncryptedData], new byte[0]));
+        var name = (OpackDict)Opack.Decode(inner[Tlv8Type.Name], out _);
+        Assert.Equal("Apple TV to Crestron IP Plugin", name["name"]);
+    }
 }

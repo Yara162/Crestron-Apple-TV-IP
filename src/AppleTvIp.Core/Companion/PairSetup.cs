@@ -24,15 +24,30 @@ namespace AppleTvIp.Core.Companion
         private byte[] _salt, _serverKey, _ltsk, _sessionKey, _pairingId;
         private SrpClient _client;
 
-        public PairSetup(IRandomSource random) { _random = random; }
+        private readonly bool _airplay;
 
-        /// <summary>The PS_Start frame.</summary>
-        public byte[] M1() => AuthFrame(FrameType.PsStart,
+        public PairSetup(IRandomSource random) : this(random, false) { }
+
+        /// <summary>
+        /// With <paramref name="airplay"/> the M1, M3 and M5 results are raw TLV8 bodies for HTTP
+        /// (not Companion frames) and the OnM2/OnM4/OnM6 byte[] overloads take the raw TLV8 reply.
+        /// </summary>
+        public PairSetup(IRandomSource random, bool airplay)
+        {
+            _random = random;
+            _airplay = airplay;
+        }
+
+        /// <summary>The PS_Start frame (AirPlay: the raw TLV8 body).</summary>
+        public byte[] M1() => Wrap(_airplay, FrameType.PsStart,
             new[] { Item(Tlv8Type.Method, new byte[] { 0 }), Item(Tlv8Type.State, new byte[] { 1 }) }, "_pwTy", 1);
 
-        public void OnM2(OpackDict msg)
+        public void OnM2(OpackDict msg) => HandleM2(PairingData(msg));
+
+        public void OnM2(byte[] tlv) => HandleM2(TlvData(tlv));
+
+        private void HandleM2(System.Collections.Generic.Dictionary<byte, byte[]> items)
         {
-            var items = PairingData(msg);
             int code = ErrorCode(items);
             if (code >= 0)
                 throw new PairingException(code == 6
@@ -52,7 +67,7 @@ namespace AppleTvIp.Core.Companion
             _client = new SrpClient("Pair-Setup", pin ?? "", _ltsk);
             byte[] m1 = _client.Process(_serverKey, _salt);
             if (m1 == null) throw new PairingException("SRP failed");
-            return AuthFrame(FrameType.PsNext, new[]
+            return Wrap(_airplay, FrameType.PsNext, new[]
             {
                 Item(Tlv8Type.State, new byte[] { 3 }),
                 Item(Tlv8Type.PublicKey, _client.PublicKey()),
@@ -60,9 +75,12 @@ namespace AppleTvIp.Core.Companion
             }, "_pwTy", 1);
         }
 
-        public void OnM4(OpackDict msg)
+        public void OnM4(OpackDict msg) => HandleM4(PairingData(msg));
+
+        public void OnM4(byte[] tlv) => HandleM4(TlvData(tlv));
+
+        private void HandleM4(System.Collections.Generic.Dictionary<byte, byte[]> items)
         {
-            var items = PairingData(msg);
             if (_client == null) throw new InvalidOperationException("OnM4 before M3");
             if (ErrorCode(items) >= 0) throw new PairingException("Wrong PIN");
             if (!items.TryGetValue(Tlv8Type.Proof, out var proof) || !_client.VerifyServer(proof))
@@ -90,14 +108,17 @@ namespace AppleTvIp.Core.Companion
                 Item(Tlv8Type.Name, Opack.Encode(name)),
             });
             byte[] encrypted = Aead.Seal(_sessionKey, Aead.LabelNonce("PS-Msg05"), inner, new byte[0]);
-            return AuthFrame(FrameType.PsNext,
+            return Wrap(_airplay, FrameType.PsNext,
                 new[] { Item(Tlv8Type.State, new byte[] { 5 }), Item(Tlv8Type.EncryptedData, encrypted) }, "_pwTy", 1);
         }
 
         /// <summary>Checks the Apple TV's identity and signature and returns the new credentials.</summary>
-        public Credentials OnM6(OpackDict msg)
+        public Credentials OnM6(OpackDict msg) => HandleM6(PairingData(msg));
+
+        public Credentials OnM6(byte[] tlv) => HandleM6(TlvData(tlv));
+
+        private Credentials HandleM6(System.Collections.Generic.Dictionary<byte, byte[]> items)
         {
-            var items = PairingData(msg);
             int code = ErrorCode(items);
             if (code >= 0)
                 throw new PairingException("Apple TV refused pairing (error " + code.ToString(CultureInfo.InvariantCulture) + ")");

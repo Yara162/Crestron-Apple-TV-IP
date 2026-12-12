@@ -34,6 +34,9 @@ namespace AppleTvIp.Core.Platform
 
     public interface ITcpConnection
     {
+        /// <summary>The local IP of the connected socket, or null before <see cref="ITcpHandler.OnConnected"/>.</summary>
+        string LocalAddress { get; }
+
         void Write(byte[] data);
 
         /// <summary>After Close no handler call is made.</summary>

@@ -32,6 +32,18 @@ namespace AppleTvIp.Core.Companion
             return frame;
         }
 
+        /// <summary>A message to send: a Companion auth frame, or for AirPlay the TLV8 body alone.</summary>
+        public static byte[] Wrap(bool airplay, byte frameType, IEnumerable<KeyValuePair<byte, byte[]>> tlvItems, string extraKey, long extraValue) =>
+            airplay ? Tlv8.Encode(tlvItems) : AuthFrame(frameType, tlvItems, extraKey, extraValue);
+
+        /// <summary>The TLV8 items in a raw AirPlay body.</summary>
+        public static Dictionary<byte, byte[]> TlvData(byte[] tlv)
+        {
+            if (tlv == null) throw new PairingException("no pairing data in message");
+            try { return Tlv8.Decode(tlv); }
+            catch (FormatException e) { throw new PairingException(e.Message); }
+        }
+
         /// <summary>The TLV8 items in a received message's _pd.</summary>
         public static Dictionary<byte, byte[]> PairingData(OpackDict msg)
         {

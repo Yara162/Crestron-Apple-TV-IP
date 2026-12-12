@@ -46,6 +46,9 @@ namespace AppleTvIp.Core.Platform
             private NetworkStream _stream;
             private volatile bool _closed;
             private int _closedReported;
+            private volatile string _localAddress;
+
+            public string LocalAddress => _localAddress;
 
             public Connection(IScheduler scheduler, ITcpHandler handler)
             {
@@ -94,6 +97,14 @@ namespace AppleTvIp.Core.Platform
                     client.SendTimeout = 5000;
                     try { client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true); }
                     catch (Exception) { /* not supported here */ }
+                    try
+                    {
+                        // A dual-stack socket reports an IPv4 peer as ::ffff:a.b.c.d.
+                        var address = (client.Client.LocalEndPoint as System.Net.IPEndPoint)?.Address;
+                        if (address != null && address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+                        _localAddress = address?.ToString();
+                    }
+                    catch (Exception) { /* the socket is already gone */ }
                     lock (_lock)
                     {
                         if (_closed) return;
