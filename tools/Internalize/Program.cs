@@ -20,24 +20,21 @@ internal static class Program
         string path = args[0], keep = args[1];
         string pdb = Path.ChangeExtension(path, ".pdb");
         bool symbols = File.Exists(pdb);
-        string temp = path + ".tmp";
+
+        // Read everything into memory so the assembly and its pdb can be written back to the same
+        // paths: the DLL then records "AppleTV-IP.pdb", the name of the file that ships beside it.
+        var reader = new ReaderParameters { InMemory = true, ReadSymbols = symbols };
+        if (symbols) reader.SymbolStream = new MemoryStream(File.ReadAllBytes(pdb));
 
         int hidden = 0;
-        using (var assembly = AssemblyDefinition.ReadAssembly(path, new ReaderParameters { ReadSymbols = symbols }))
+        using (var assembly = AssemblyDefinition.ReadAssembly(new MemoryStream(File.ReadAllBytes(path)), reader))
         {
             foreach (var type in assembly.MainModule.Types)
             {
                 if (type.Namespace == keep || type.Name == "<Module>") continue;
                 hidden += Hide(type);
             }
-            assembly.Write(temp, new WriterParameters { WriteSymbols = symbols });
-        }
-        File.Copy(temp, path, true);
-        File.Delete(temp);
-        if (symbols && File.Exists(Path.ChangeExtension(temp, ".pdb")))
-        {
-            File.Copy(Path.ChangeExtension(temp, ".pdb"), pdb, true);
-            File.Delete(Path.ChangeExtension(temp, ".pdb"));
+            assembly.Write(path, new WriterParameters { WriteSymbols = symbols });
         }
         Console.WriteLine("Internalize: " + hidden + " types made internal in " + Path.GetFileName(path) + "; kept " + keep);
         return 0;
