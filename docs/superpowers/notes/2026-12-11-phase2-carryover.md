@@ -33,3 +33,26 @@ Dec 11, 2026. Items the Phase 2 task reviews and the final whole-branch review d
 - Tests: thin "ignored while not connected" and "no text field" controller tests; dead `_slots` null check and unused variables in `AppleTvController.Commands.cs`; E2E restore-before-connect check is weak; `E2EFact` computes the repo root at discovery; `setup_e2e.ps1` uses bare `python`.
 - CLI: `apps` numbers the installed list though `launch` takes a slot number; bad `--mdns-port` gives a stack trace.
 - `spike/README.md` check 4 still says "PC time: 42 ms" (now BouncyCastle).
+
+## From the Now Playing phase (Dec 11, 2026)
+
+For the SIMPL+ module phase:
+
+- **RMC4 acceptance still owed:**
+  - two-step pairing and Now Playing run on the RMC4 itself (so far only from the PC);
+  - Apple Music with `np next`, repeat and shuffle on the real Apple TV;
+  - the step-2 pairing time on the RMC4 (SRP about 3.7 s).
+- **Crestron `ITcpConnection` must implement `LocalAddress`.** Without it, every AirPlay connect fails with "no local address" and retries forever.
+- **Analog range:** `NP_Position`/`NP_Duration` are 0–65535 analog joins; clamp in the wrapper (live streams, long content).
+- **Clock:** the position mixes the RMC4's clock with the Apple TV's. Document that SNTP is required, and log a warning when a freshly re-anchored timestamp differs from local time by more than about 5 s.
+- **Refused AirPlay pair-verify** (any non-200) stops Now Playing until Companion reconnects (Lua parity). Consider a slow retry (about 5 min) except for a real "Pair required" TLV error.
+- **Sticky "Pairing failed: …":** while old AirPlay credentials are retried after a failed step 2, it masks "Connecting…" and "Lost, retrying…" until AirPlay is ready, or Pair, Unpair or new credentials. Document it in the module help.
+- **Tests to add once the wrapper exists:**
+  - an exception-injection test for `NpGuard` with a throwing view;
+  - Stop/Unpair during `PairingAirPlay`;
+  - pass a copy of `NowPlayingView` to the view, or document "don't mutate".
+- **Overnight RMC4 run:**
+  - measure `DataStreamReader.Push`'s whole-buffer copy on large frames;
+  - check whether AirPlay reconnect attempts every 30 s while the Apple TV sleeps keep it awake or wake the TV over CEC.
+- **UX choice for the owner:** a wrong PIN 2 means redoing both PINs, which leaves an extra Companion pairing on the Apple TV (Lua parity).
+
