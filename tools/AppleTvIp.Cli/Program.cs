@@ -26,6 +26,8 @@ internal static class Program
     {
         public readonly object Gate = new();
         public readonly SortedDictionary<int, string> Slots = new();
+        private int _emptySlots;
+        public NowPlayingView LastNowPlaying;
         public IReadOnlyList<string> Installed = Array.Empty<string>();
 
         public void Status(StatusCode code, string text) => Out($"Status({code}, \"{text}\")");
@@ -39,25 +41,49 @@ internal static class Program
         public void AppSlot(int slot, string name)
         {
             lock (Gate) Slots[slot] = name;
+            // Empty names (the 50 start-up resets) are only counted; Out() for them is noise.
+            if (name.Length == 0)
+            {
+                Interlocked.Increment(ref _emptySlots);
+                return;
+            }
             Out($"AppSlot({slot}, \"{name}\")");
         }
 
         public void InstalledApps(IReadOnlyList<string> names)
         {
             lock (Gate) Installed = names.ToArray();
-            Out($"InstalledApps({names.Count}): " + string.Join(", ", names));
+            Out($"InstalledApps({names.Count}): " + string.Join(", ", names) + $" ({_emptySlots} empty AppSlot calls not shown)");
         }
 
         public void AirPlayCredentials(string text) => Out($"AirPlayCredentials({(text.Length == 0 ? "\"\"" : "<" + text.Length + " chars>")})");
         public void NowPlayingConnected(bool on) => Out($"NowPlayingConnected({on})");
         public void NowPlayingStatus(string text) => Out($"NowPlayingStatus(\"{text}\")");
-        public void NowPlaying(NowPlayingView v) =>
-            Out($"NowPlaying({v.State} \"{v.Title}\" {v.PositionText}/{v.DurationText})");
+
+        public void NowPlaying(NowPlayingView v)
+        {
+            NowPlayingView last;
+            lock (Gate) { last = LastNowPlaying; LastNowPlaying = v; }
+            // The position ticks every second: print it every 10 s, and everything else when it changes.
+            bool onlyClock = last != null && last.State == v.State && last.Title == v.Title && last.Artist == v.Artist
+                && last.Album == v.Album && last.App == v.App && last.DurationText == v.DurationText
+                && last.RepeatState == v.RepeatState && last.Shuffle == v.Shuffle;
+            if (onlyClock && v.Position % 10 != 0) return;
+            Out(Compact(v));
+        }
+
+        public static string Compact(NowPlayingView v)
+        {
+            if (v == null) return "NowPlaying: nothing yet";
+            string who = string.Join(" — ", new[] { v.Title, v.Artist, v.Album }.Where(x => x.Length > 0));
+            return $"NowPlaying: {(v.State.Length == 0 ? "-" : v.State)} {(v.PositionText.Length == 0 ? "-" : v.PositionText)}/{(v.DurationText.Length == 0 ? "-" : v.DurationText)} {who}{(v.App.Length > 0 ? " (" + v.App + ")" : "")}";
+        }
     }
 
     private const string Help =
         "commands: pair | pin <n> | unpair | key <up|down|left|right|select|menu|home|playpause|volup|voldown> | " +
-        "next | prev | skip+ | skip- | type <text> | back | clear | apps | launch <n> | quit";
+        "next | prev | skip+ | skip- | type <text> | back | clear | apps | launch <n> | " +
+        "np | np play|next|prev|repeat|shuffle | np seek <seconds> (needs --now-playing) | quit";
 
     private static readonly Dictionary<string, RemoteKey> Keys = new()
     {
@@ -71,6 +97,8 @@ internal static class Program
         Console.OutputEncoding = new UTF8Encoding(false);
         string ip = "", name = "", dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AppleTvIp");
         int mdnsPort = 5353;
+        bool nowPlaying = false;
+        int airPlayPort = AppleTvIp.Core.AirPlay.AirPlayConnection.DefaultPort;
         for (int i = 0; i < args.Length; i++)
         {
             string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException("missing value after " + args[i]);
@@ -80,8 +108,10 @@ internal static class Program
                 case "--name": name = Next(); break;
                 case "--mdns-port": mdnsPort = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                 case "--data-dir": dataDir = Next(); break;
+                case "--airplay-port": airPlayPort = int.Parse(Next(), CultureInfo.InvariantCulture); break;
+                case "--now-playing": nowPlaying = true; break;
                 default:
-                    Console.Error.WriteLine("usage: AppleTvIp.Cli [--ip <addr>] [--name <name>] [--mdns-port <port>] [--data-dir <dir>]");
+                    Console.Error.WriteLine("usage: AppleTvIp.Cli [--ip <addr>] [--name <name>] [--mdns-port <port>] [--data-dir <dir>] [--now-playing] [--airplay-port <port>]");
                     return 2;
             }
         }
@@ -99,7 +129,7 @@ internal static class Program
             Random = new SecureRandomSource(),
         };
         var controller = new AppleTvController(
-            new ControllerOptions { IpAddress = ip, DeviceName = name, AppSlots = 50, MdnsPort = mdnsPort }, platform, view);
+            new ControllerOptions { IpAddress = ip, DeviceName = name, AppSlots = 50, MdnsPort = mdnsPort, NowPlaying = nowPlaying, AirPlayPort = airPlayPort }, platform, view);
 
         var stopped = 0;
         void StopOnce()
@@ -140,6 +170,7 @@ internal static class Program
                 case "back": controller.KeyboardBackspace(); break;
                 case "clear": controller.KeyboardClear(); break;
                 case "apps": PrintApps(view); break;
+                case "np": RunNp(controller, view, arg); break;
                 case "launch" when int.TryParse(arg, NumberStyles.None, CultureInfo.InvariantCulture, out var slot):
                     controller.LaunchApp(slot);
                     break;
@@ -149,6 +180,26 @@ internal static class Program
 
         StopOnce();
         return 0;
+    }
+
+    private static void RunNp(AppleTvController controller, ConsoleView view, string arg)
+    {
+        int sp = arg.IndexOf(' ');
+        string sub = (sp < 0 ? arg : arg.Substring(0, sp)).ToLowerInvariant();
+        string rest = sp < 0 ? "" : arg.Substring(sp + 1).Trim();
+        switch (sub)
+        {
+            case "": lock (view.Gate) Out(ConsoleView.Compact(view.LastNowPlaying)); break;
+            case "play": controller.NpPlayPause(); break;
+            case "next": controller.NpNext(); break;
+            case "prev": controller.NpPrevious(); break;
+            case "repeat": controller.NpRepeat(); break;
+            case "shuffle": controller.NpShuffle(); break;
+            case "seek" when double.TryParse(rest, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds):
+                controller.NpSeek(seconds);
+                break;
+            default: Out(Help); break;
+        }
     }
 
     private static void PrintApps(ConsoleView view)

@@ -175,7 +175,7 @@ public sealed class FakeAppleTvRig : IDisposable
     }
 
     /// <summary>A started-from-scratch controller on real sockets; Start() is not called.</summary>
-    public (AppleTvController Controller, RecordingView View, Scheduled Run) NewController(string dataDir = null)
+    public (AppleTvController Controller, RecordingView View, Scheduled Run) NewController(string dataDir = null, bool nowPlaying = false)
     {
         var scheduler = new SerialScheduler(Log);
         var view = new RecordingView();
@@ -189,7 +189,7 @@ public sealed class FakeAppleTvRig : IDisposable
             Random = new SecureRandomSource(),
         };
         var controller = new AppleTvController(
-            new ControllerOptions { IpAddress = "127.0.0.1", DeviceName = "Fake ATV", AppSlots = 50, MdnsPort = MdnsPort },
+            new ControllerOptions { IpAddress = "127.0.0.1", DeviceName = "Fake ATV", AppSlots = 50, MdnsPort = MdnsPort, NowPlaying = nowPlaying, AirPlayPort = AirPlayPort },
             platform, view);
         _controllers.Add((controller, scheduler));
         return (controller, view, new Scheduled(scheduler));

@@ -387,7 +387,8 @@ class FakeAirPlay(FakeConnection, HapLink):
             if "streams" in body:
                 asyncio.ensure_future(self.setup_data(request, body))
             else:
-                if body.get("name") != "The Q-SYS IP Plugin" or body.get("isRemoteControlOnly") is not True:
+                # The Crestron port's display name (the Q-SYS Lua plugin sends "The Q-SYS IP Plugin").
+                if body.get("name") != "Apple TV to Crestron IP Plugin" or body.get("isRemoteControlOnly") is not True:
                     emit(f"ERROR SETUP body {body}")
                 asyncio.ensure_future(self.setup_events(request))
         elif request.method == "RECORD":
