@@ -42,6 +42,12 @@ internal sealed class AppleTvPeer
     /// <summary>Request name to reply content; return null to leave the request unanswered.</summary>
     public Dictionary<string, Func<OpackDict, OpackDict>> Responders { get; } = new();
 
+    /// <summary>Pair-setup states (3: M3, 5: M5) whose reply is held in <see cref="Held"/> instead of sent.</summary>
+    public HashSet<byte> HoldSetupStates { get; } = new();
+
+    /// <summary>Held pair-setup replies, for the test to deliver later (or never).</summary>
+    public Queue<byte[]> Held { get; } = new();
+
     /// <summary>Pair-verify finished: frames are encrypted from here on.</summary>
     public bool Verified { get; private set; }
 
@@ -74,7 +80,15 @@ internal sealed class AppleTvPeer
                 {
                     var (_, msg) = FakeAppleTvSide.OpenFrame(frame);
                     byte state = FakeAppleTvSide.Pd(msg)[Tlv8Type.State][0];
-                    replies.Add(FakeAppleTvSide.Reply(FrameType.PsNext, state == 3 ? Side.SetupM4(frame) : Side.SetupM6(frame)));
+                    byte[] reply = FakeAppleTvSide.Reply(FrameType.PsNext, state == 3 ? Side.SetupM4(frame) : Side.SetupM6(frame));
+                    if (HoldSetupStates.Contains(state))
+                    {
+                        Held.Enqueue(reply);
+                    }
+                    else
+                    {
+                        replies.Add(reply);
+                    }
                     break;
                 }
                 case FrameType.PvStart:

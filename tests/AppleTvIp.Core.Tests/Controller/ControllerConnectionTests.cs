@@ -801,6 +801,78 @@ public class ControllerConnectionTests
     }
 
     [Fact]
+    public void No_M4_within_15_s_after_the_PIN_fails_the_pairing()
+    {
+        var h = PairingWithSavedCredentials();
+        var peer = h.Peer;
+        var pairing = h.Connection;
+        peer.HoldSetupStates.Add(3); // M3 arrives; M4 never comes back
+        h.Controller.SubmitPin("1234");
+        h.Pump();
+        Assert.True(peer.Side.PinAccepted);
+        Assert.Equal("Pairing… working (about 5 s)", h.View.StatusText);
+        h.Advance(14.9);
+        Assert.Equal("Pairing… working (about 5 s)", h.View.StatusText);
+        Assert.False(pairing.Closed);
+        h.Advance(0.1);
+        Assert.Equal("Pairing failed: timed out", h.View.StatusText);
+        Assert.Equal(StatusCode.Fault, h.View.StatusCode);
+        Assert.True(pairing.Closed);
+        FallBackAndConnect(h, "Pairing failed: timed out");
+    }
+
+    [Fact]
+    public void No_M6_within_15_s_after_M5_fails_the_pairing()
+    {
+        var h = PairingWithSavedCredentials();
+        var peer = h.Peer;
+        var pairing = h.Connection;
+        peer.HoldSetupStates.Add(3);
+        peer.HoldSetupStates.Add(5);
+        h.Controller.SubmitPin("1234");
+        h.Pump();
+        h.Advance(10);
+        pairing.Deliver(peer.Held.Dequeue()); // M4, 10 s late: M5 goes out, M6 never comes back
+        h.Pump();
+        Assert.True(peer.Side.ClientSetupSignatureValid);
+        h.Advance(5); // 15 s after M3: that wait is over
+        Assert.Equal("Pairing… working (about 5 s)", h.View.StatusText);
+        h.Advance(9.9);
+        Assert.Equal("Pairing… working (about 5 s)", h.View.StatusText);
+        Assert.False(pairing.Closed);
+        h.Advance(0.1); // 15 s after M5
+        Assert.Equal("Pairing failed: timed out", h.View.StatusText);
+        Assert.True(pairing.Closed);
+        FallBackAndConnect(h, "Pairing failed: timed out"); // the old credentials, unchanged
+    }
+
+    [Fact]
+    public void Slow_but_timely_pairing_replies_are_not_timed_out()
+    {
+        var h = PairingWithSavedCredentials();
+        var peer = h.Peer;
+        var pairing = h.Connection;
+        peer.HoldSetupStates.Add(3);
+        peer.HoldSetupStates.Add(5);
+        h.Controller.SubmitPin("1234");
+        h.Pump();
+        h.Advance(14.9);
+        pairing.Deliver(peer.Held.Dequeue()); // M4
+        h.Pump();
+        h.Advance(14.9);
+        pairing.Deliver(peer.Held.Dequeue()); // M6
+        h.Pump();
+        Assert.Equal("Discovering…", h.View.StatusText);
+        Assert.Equal(peer.Side.ClientPairingId, Credentials.Parse(h.Files.Files["Living_Room.txt"]).ClientId);
+        h.DiscoverConnectAndPump();
+        Assert.Equal("Connected", h.View.StatusText);
+        h.Advance(60);
+        Assert.Equal("Connected", h.View.StatusText);
+        Assert.DoesNotContain("Pairing failed: timed out", h.View.StatusHistory);
+        Assert.Equal(2, h.Tcp.Connections.Count);
+    }
+
+    [Fact]
     public void Pair_pressed_during_the_fallback_wait_cancels_it()
     {
         var h = PairingWithSavedCredentials();

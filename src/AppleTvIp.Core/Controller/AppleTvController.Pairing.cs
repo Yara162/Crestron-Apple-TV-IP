@@ -17,7 +17,8 @@ namespace AppleTvIp.Core.Controller
         /// <summary>How long the PIN shown on the TV is waited for.</summary>
         internal static readonly TimeSpan PinTimeout = TimeSpan.FromMinutes(5);
 
-        private enum PairStep { M1, Pin, Working }
+        /// <summary>M1, M3, M5: that request is out and its answer awaited. Pin: the PIN is awaited. Working: computing.</summary>
+        private enum PairStep { M1, Pin, Working, M3, M5 }
 
         private PairVerify _verify;
         private Credentials _creds;
@@ -129,12 +130,19 @@ namespace AppleTvIp.Core.Controller
                 Connect(() =>
                 {
                     _setup = new PairSetup(_random);
-                    Write(_setup.M1());
-                    After(PairingStepTimeout, "pairing timeout", () =>
-                    {
-                        if (_state == State.Pairing && _pairStep == PairStep.M1) PairFail("Pairing failed: timed out");
-                    });
+                    SendPairStep(_setup.M1(), PairStep.M1);
                 });
+            });
+        }
+
+        /// <summary>Sends a pair-setup request; its answer is given up on after <see cref="PairingStepTimeout"/>.</summary>
+        private void SendPairStep(byte[] request, PairStep step)
+        {
+            _pairStep = step;
+            Write(request);
+            After(PairingStepTimeout, "pairing timeout", () =>
+            {
+                if (_state == State.Pairing && _pairStep == step) PairFail("Pairing failed: timed out");
             });
         }
 
@@ -232,10 +240,12 @@ namespace AppleTvIp.Core.Controller
                     PairFail(PairText(e));
                     return;
                 }
-                InBackground("pairing", () => setup.M5(), Write, e => PairFail(PairText(e)));
+                _pairStep = PairStep.Working;
+                InBackground("pairing", () => setup.M5(), m5 => SendPairStep(m5, PairStep.M5), e => PairFail(PairText(e)));
             }
             else if (state == 6)
             {
+                _pairStep = PairStep.Working;
                 InBackground("pairing", () => setup.OnM6(msg), creds =>
                 {
                     Save(creds);
@@ -272,7 +282,7 @@ namespace AppleTvIp.Core.Controller
             ShowPinNeeded(false);
             Status(StatusCode.Initializing, "Pairing… working (about 5 s)");
             var setup = _setup;
-            InBackground("pairing", () => setup.M3(pin), Write, e => PairFail(PairText(e)));
+            InBackground("pairing", () => setup.M3(pin), m3 => SendPairStep(m3, PairStep.M3), e => PairFail(PairText(e)));
         }
 
         /// <summary>Four digits, surrounding whitespace allowed; else null.</summary>
