@@ -17,7 +17,7 @@ namespace AppleTvIp.Simpl
     /// </summary>
     public class AppleTvModule
     {
-        public const string Version = "1.0.0";
+        internal const string Version = "1.0.0";
 
         private readonly object _lock = new object();
         private ModuleHost _host;
@@ -60,8 +60,8 @@ namespace AppleTvIp.Simpl
                         _stopHooked = true;
                         CrestronEnvironment.ProgramStatusEventHandler += OnProgramStatus;
                     }
-                    ErrorLog.Notice("AppleTV-IP[" + label + "]: module " + Version + " started");
                     host.Start();
+                    ErrorLog.Notice("AppleTV-IP[" + label + "]: module " + Version + " started");
                 }
             }
             catch (Exception e)

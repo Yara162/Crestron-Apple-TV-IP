@@ -11,8 +11,31 @@
   <ItemGroup>
     <PackageReference Include="Crestron.SimplSharp.SDK.Library" Version="2.22.59" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="ILRepack" Version="2.0.48" PrivateAssets="all" ExcludeAssets="runtime" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\AppleTvIp.Core\AppleTvIp.Core.csproj" />
+    <!-- Built first, run by MergeCoreIntoLibrary; not referenced by the library. -->
+    <ProjectReference Include="..\..\tools\Internalize\Internalize.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" Private="false" />
   </ItemGroup>
+  <!-- SIMPL+ generates a header for every public type in every DLL of the .clz, nested types included,
+       and cannot compile BouncyCastle's (e.g. BigInteger.Zero, several nested classes named X64). So Core
+       and BouncyCastle are merged into AppleTV-IP.dll (ILRepack) and every type outside AppleTvIp.Simpl is
+       made internal, nested ones too (tools/Internalize, since ILRepack /internalize only hides top-level
+       types); only AppleTvModule and its delegates stay public. Runs before the Crestron SDK zips the
+       output folder into the .clz. -->
+  <Target Name="MergeCoreIntoLibrary" AfterTargets="CopyFilesToOutputDirectory" BeforeTargets="SimplSharpPostProcess">
+    <PropertyGroup>
+      <MergeTemp>$(MSBuildProjectDirectory)\$(IntermediateOutputPath)merged\</MergeTemp>
+      <MergeOut>$(MSBuildProjectDirectory)\$(OutDir)</MergeOut>
+      <ILRepackExe>$(NuGetPackageRoot)ilrepack\2.0.48\tools\ILRepack.exe</ILRepackExe>
+      <InternalizeDll>$(MSBuildProjectDirectory)\..\..\tools\Internalize\bin\$(Configuration)\net8.0\Internalize.dll</InternalizeDll>
+    </PropertyGroup>
+    <RemoveDir Directories="$(MergeTemp)" />
+    <MakeDir Directories="$(MergeTemp)" />
+    <Exec Command="&quot;$(ILRepackExe)&quot; /internalize /out:&quot;$(MergeTemp)AppleTV-IP.dll&quot; /lib:&quot;$(MergeOut.TrimEnd('\'))&quot; &quot;$(MergeOut)AppleTV-IP.dll&quot; &quot;$(MergeOut)AppleTvIp.Core.dll&quot; &quot;$(MergeOut)BouncyCastle.Cryptography.dll&quot;" />
+    <Exec Command="dotnet &quot;$(InternalizeDll)&quot; &quot;$(MergeTemp)AppleTV-IP.dll&quot; AppleTvIp.Simpl" />
+    <Copy SourceFiles="$(MergeTemp)AppleTV-IP.dll;$(MergeTemp)AppleTV-IP.pdb" DestinationFolder="$(MergeOut)" />
+    <Delete Files="$(MergeOut)AppleTvIp.Core.dll;$(MergeOut)AppleTvIp.Core.pdb;$(MergeOut)BouncyCastle.Cryptography.dll;$(MergeOut)BouncyCastle.Cryptography.pdb;$(MergeOut)BouncyCastle.Cryptography.xml" />
+  </Target>
 </Project>
