@@ -89,18 +89,48 @@ public class ModuleBridgeTests
     }
 
     [Fact]
-    public void Pasting_the_compact_output_back_does_not_reconnect()
+    public void Pasting_the_compact_output_back_is_the_pairing_in_use()
     {
-        var (h, bridge) = ConnectedBridge();
+        var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format());
+        h.Start();
+        h.AnswerDiscovery();
+        h.Accept();
+        h.Pump();
+        Assert.True(h.View.IsConnected);
         var sink = new Sink();
-        var out_ = new ModuleBridge(sink, h.Scheduler);
-        out_.Credentials(ControllerHarness.ValidCreds);
-        int connections = h.Tcp.Connections.Count;
+        var bridge = new ModuleBridge(sink, h.Scheduler) { Controller = h.Controller };
+        bridge.Credentials(h.View.CredentialsShown); // what the module shows for the pairing in use
+        string compact = sink.T[Joins.CredentialsOut];
+        Assert.StartsWith("atv1:", compact);
+        h.Files.Files.Clear();
 
-        bridge.TextIn(Joins.InCredentials, sink.T[Joins.CredentialsOut]);
-        h.Scheduler.Advance(TimeSpan.FromSeconds(5));
+        bridge.TextIn(Joins.InCredentials, compact);
+        h.Run();
+        h.Advance(5);
 
-        Assert.Equal(connections, h.Tcp.Connections.Count);
+        Assert.True(h.View.IsConnected);
+        Assert.Single(h.Tcp.Connections);
+        Assert.Empty(h.Files.Files); // not saved again: the controller saw the same pairing
+    }
+
+    [Fact]
+    public void Pasting_the_compact_airplay_output_back_is_the_pairing_in_use()
+    {
+        var h = ControllerHarness.Connected(nowPlaying: true, airPlayCredentials: ControllerHarness.ValidCreds);
+        var sink = new Sink();
+        var bridge = new ModuleBridge(sink, h.Scheduler) { Controller = h.Controller };
+        bridge.AirPlayCredentials(h.View.AirPlayCredentialsShown);
+        string compact = sink.T[Joins.AirPlayCredentialsOut];
+        Assert.StartsWith("atv1:", compact);
+        int sessions = h.AirPlaySessions.Count;
+        h.Files.Files.Clear();
+
+        bridge.TextIn(Joins.InAirPlayCredentials, compact);
+        h.Run();
+        h.Advance(5);
+
+        Assert.Empty(h.Files.Files);
+        Assert.Equal(sessions, h.AirPlaySessions.Count);
     }
 
     [Fact]

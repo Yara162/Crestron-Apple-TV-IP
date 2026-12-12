@@ -122,6 +122,7 @@ public class CredentialsTests
     [InlineData("three fields", "atv1:AAAA:AAAA:AAAA")]
     [InlineData("short key", "atv1:AAAA:AAAA:AAAA:AAAA")]
     [InlineData("empty field", "atv1::AAAA:AAAA:AAAA")]
+    [InlineData("blank field", "atv1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=: :AAAA")]
     public void Parse_rejects_a_bad_compact_form(string name, string s) =>
         Assert.Throws<FormatException>(() => Credentials.Parse(s));
 }

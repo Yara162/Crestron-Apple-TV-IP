@@ -71,7 +71,8 @@ namespace AppleTvIp.Core.Companion
         private static byte[] FromBase64(string field)
         {
             if (field.Length == 0) return null;
-            try { return Convert.FromBase64String(field); }
+            // Convert ignores whitespace, so " " decodes to nothing: an empty field, rejected as in hex.
+            try { var bytes = Convert.FromBase64String(field); return bytes.Length == 0 ? null : bytes; }
             catch (FormatException) { return null; }
         }
 

@@ -64,8 +64,10 @@ public class UspJoinsTests
         };
         foreach (string j in held)
         {
-            Assert.Matches(@"PUSH \w+ \{ atv\.Digital\(J_" + j + @", 1\); \}", usp);
-            Assert.Matches(@"RELEASE \w+ \{ atv\.Digital\(J_" + j + @", 0\); \}", usp);
+            var push = Regex.Match(usp, @"PUSH (\w+) \{ atv\.Digital\(J_" + j + @", 1\); \}");
+            Assert.True(push.Success, "no PUSH sends J_" + j);
+            string signal = push.Groups[1].Value;
+            Assert.Contains("RELEASE " + signal + " { atv.Digital(J_" + j + ", 0); }", usp);
         }
         // Edge inputs send only the rising edge.
         Assert.Equal(held.Length, Regex.Matches(usp, @"RELEASE \w+ \{").Count);
