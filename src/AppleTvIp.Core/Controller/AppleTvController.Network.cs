@@ -30,6 +30,9 @@ namespace AppleTvIp.Core.Controller
 
         // ------------------------------------------------------------ discovery
 
+        /// <summary>Lower case, with a curly apostrophe made straight, so "Yara\u2019s TV" matches "Yara's TV".</summary>
+        private static string NormalizeName(string name) => (name ?? "").ToLowerInvariant().Replace('\u2019', '\'');
+
         private string MdnsTarget() => _ipAddress != "" ? _ipAddress : MulticastAddress;
 
         /// <summary>
@@ -83,7 +86,7 @@ namespace AppleTvIp.Core.Controller
                 return; // not a packet we understand (any device may answer)
             }
             bool byIp = _ipAddress != "";
-            string want = _deviceName.ToLowerInvariant();
+            string want = NormalizeName(_deviceName);
             foreach (var svc in services)
             {
                 string ip = svc.Ip ?? fromIp;
@@ -91,7 +94,7 @@ namespace AppleTvIp.Core.Controller
                 // without one, the device name picks it (blank: the first).
                 bool match = byIp
                     ? ip == _ipAddress || fromIp == _ipAddress
-                    : want == "" || (svc.Name ?? "").ToLowerInvariant() == want;
+                    : want == "" || NormalizeName(svc.Name) == want;
                 if (!match) continue;
                 if (svc.Port.HasValue)
                 {
