@@ -674,4 +674,197 @@ public class ControllerConnectionTests
         h.Run();
         Assert.Equal("Connection lost, retrying in 2s", h.View.StatusText);
     }
+
+    // ---------------------------------------------------------------- after a pairing without new credentials
+
+    /// <summary>Started from credentials the fake Apple TV accepts, then Pair pressed and the PIN asked for.</summary>
+    private static ControllerHarness PairingWithSavedCredentials()
+    {
+        var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format());
+        h.Start();
+        h.Controller.Pair();
+        h.Run();
+        h.DiscoverConnectAndPump();
+        Assert.Equal("Pairing… enter the PIN shown on the TV", h.View.StatusText);
+        return h;
+    }
+
+    /// <summary>The fallback is due: a fresh discovery, then pair-verify with the saved credentials.</summary>
+    private static void FallBackAndConnect(ControllerHarness h, string errorText)
+    {
+        string saved = FakeAppleTvSide.Creds().Format();
+        int connections = h.Tcp.Connections.Count;
+        int history = h.View.StatusHistory.Count;
+        h.Advance(29.9);
+        Assert.Equal(errorText, h.View.StatusText);
+        Assert.Equal(connections, h.Tcp.Connections.Count);
+        h.Advance(0.1);
+        Assert.Equal("Discovering…", h.View.StatusText);
+        h.DiscoverConnectAndPump();
+        var after = h.View.StatusHistory.Skip(history).ToList();
+        Assert.Contains("Connecting…", after);
+        Assert.Equal("Connected", h.View.StatusText);
+        Assert.Equal(connections + 1, h.Tcp.Connections.Count);
+        Assert.True(h.Peer.Verified);
+        Assert.Equal(saved, h.Files.Files["Living_Room.txt"]);
+        Assert.Equal(saved, h.View.CredentialsShown);
+    }
+
+    [Fact]
+    public void Wrong_pin_with_saved_credentials_reconnects_after_30_s()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(30), AppleTvController.PairingFallbackDelay);
+        var h = PairingWithSavedCredentials();
+        var pairingPeer = h.Peer;
+        h.Controller.SubmitPin("9999");
+        h.Pump();
+        Assert.False(pairingPeer.Side.PinAccepted);
+        Assert.Equal("Wrong PIN", h.View.StatusText);
+        Assert.Equal(StatusCode.Fault, h.View.StatusCode);
+        Assert.True(h.Connection.Closed);
+        FallBackAndConnect(h, "Wrong PIN");
+    }
+
+    [Fact]
+    public void Interrupted_pairing_with_saved_credentials_reconnects_after_30_s()
+    {
+        var h = PairingWithSavedCredentials();
+        h.Connection.Drop("reset");
+        h.Run();
+        Assert.Equal("Pairing interrupted; press Pair to try again", h.View.StatusText);
+        FallBackAndConnect(h, "Pairing interrupted; press Pair to try again");
+    }
+
+    [Fact]
+    public void Failed_pairing_without_saved_credentials_stays_put()
+    {
+        var h = new ControllerHarness();
+        h.Start();
+        h.Controller.Pair();
+        h.Run();
+        h.DiscoverConnectAndPump();
+        h.Controller.SubmitPin("9999");
+        h.Pump();
+        Assert.False(h.Peer.Side.PinAccepted);
+        Assert.Equal("Wrong PIN", h.View.StatusText);
+        int queries = h.Udp.Sent.Count;
+        int written = h.Connection.Written.Count;
+        h.Advance(60);
+        Assert.Equal("Wrong PIN", h.View.StatusText);
+        Assert.Equal(queries, h.Udp.Sent.Count);
+        Assert.Single(h.Tcp.Connections);
+        Assert.Equal(written, h.Connection.Written.Count);
+    }
+
+    [Fact]
+    public void No_M2_within_15_s_fails_the_pairing()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(15), AppleTvController.PairingStepTimeout);
+        var h = new ControllerHarness();
+        h.Start();
+        h.Controller.Pair();
+        h.Run();
+        h.AnswerDiscovery();
+        var c = h.Accept(); // PS_Start written; no M2 comes back
+        Assert.Equal(FrameType.PsStart, FirstFrame(c).Type);
+        h.Advance(14.9);
+        Assert.Equal("Pairing… starting", h.View.StatusText);
+        Assert.False(c.Closed);
+        h.Advance(0.1);
+        Assert.Equal("Pairing failed: timed out", h.View.StatusText);
+        Assert.Equal(StatusCode.Fault, h.View.StatusCode);
+        Assert.True(c.Closed);
+        int queries = h.Udp.Sent.Count;
+        h.Advance(60); // nothing saved to fall back to
+        Assert.Equal("Pairing failed: timed out", h.View.StatusText);
+        Assert.Equal(queries, h.Udp.Sent.Count);
+        Assert.Single(h.Tcp.Connections);
+    }
+
+    [Fact]
+    public void No_PIN_within_5_minutes_fails_the_pairing()
+    {
+        Assert.Equal(TimeSpan.FromMinutes(5), AppleTvController.PinTimeout);
+        var h = PairingWithSavedCredentials();
+        var pairing = h.Connection;
+        Assert.True(h.View.PinNeededShown);
+        h.Controller.SubmitPin("12"); // not a PIN: still waiting
+        h.Advance(299.9);
+        Assert.Equal("Pairing… enter the PIN shown on the TV", h.View.StatusText);
+        Assert.False(pairing.Closed);
+        h.Advance(0.1);
+        Assert.Equal("Pairing failed: timed out", h.View.StatusText);
+        Assert.Equal(StatusCode.Fault, h.View.StatusCode);
+        Assert.False(h.View.PinNeededShown);
+        Assert.True(pairing.Closed);
+        FallBackAndConnect(h, "Pairing failed: timed out");
+    }
+
+    [Fact]
+    public void Pair_pressed_during_the_fallback_wait_cancels_it()
+    {
+        var h = PairingWithSavedCredentials();
+        h.Controller.SubmitPin("9999");
+        h.Pump();
+        Assert.Equal("Wrong PIN", h.View.StatusText);
+        h.Advance(10);
+
+        h.Controller.Pair();
+        h.Run();
+        h.DiscoverConnectAndPump();
+        Assert.Equal("Pairing… enter the PIN shown on the TV", h.View.StatusText);
+        var pairing = h.Connection;
+        int queries = h.Udp.Sent.Count;
+        h.Advance(60); // past the first fallback's due time
+        Assert.Equal("Pairing… enter the PIN shown on the TV", h.View.StatusText);
+        Assert.Same(pairing, h.Connection);
+        Assert.False(pairing.Closed);
+        Assert.Equal(queries, h.Udp.Sent.Count);
+
+        // The new pairing still completes and connects.
+        h.Controller.SubmitPin("1234");
+        h.Pump();
+        h.DiscoverConnectAndPump();
+        Assert.Equal("Connected", h.View.StatusText);
+    }
+
+    [Fact]
+    public void Unpair_or_Stop_during_the_fallback_wait_cancels_it()
+    {
+        foreach (bool unpair in new[] { true, false })
+        {
+            var h = PairingWithSavedCredentials();
+            h.Controller.SubmitPin("9999");
+            h.Pump();
+            Assert.Equal("Wrong PIN", h.View.StatusText);
+            h.Advance(10);
+            if (unpair) h.Controller.Unpair();
+            else h.Controller.Stop();
+            h.Run();
+            int statuses = h.View.StatusHistory.Count;
+            int queries = h.Udp.Sent.Count;
+            h.Advance(60);
+            Assert.Equal(statuses, h.View.StatusHistory.Count);
+            Assert.Equal(queries, h.Udp.Sent.Count);
+            Assert.Single(h.Tcp.Connections);
+        }
+    }
+
+    [Fact]
+    public void Invalid_credentials_pasted_during_the_fallback_wait_cancel_it()
+    {
+        var h = PairingWithSavedCredentials();
+        h.Controller.SubmitPin("9999");
+        h.Pump();
+        h.Advance(10);
+        h.Controller.SetCredentials("not-a-credential");
+        h.Run();
+        Assert.Equal("Credentials invalid", h.View.StatusText);
+        int statuses = h.View.StatusHistory.Count;
+        int queries = h.Udp.Sent.Count;
+        h.Advance(60);
+        Assert.Equal(statuses, h.View.StatusHistory.Count); // no reconnect attempt shown
+        Assert.Equal(queries, h.Udp.Sent.Count);
+        Assert.Single(h.Tcp.Connections);
+    }
 }

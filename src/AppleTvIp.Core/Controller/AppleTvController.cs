@@ -108,6 +108,7 @@ namespace AppleTvIp.Core.Controller
 
         private void DoStop()
         {
+            CancelFallback();
             _running = false;
             _runId++;
             EndPairing();
@@ -126,6 +127,7 @@ namespace AppleTvIp.Core.Controller
 
         private void DoPair()
         {
+            CancelFallback();
             if (!_running)
             {
                 Log("Pair ignored: not started");
@@ -136,6 +138,7 @@ namespace AppleTvIp.Core.Controller
 
         private void DoUnpair()
         {
+            CancelFallback();
             EndPairing();
             Reset();
             Save(null);
@@ -147,6 +150,7 @@ namespace AppleTvIp.Core.Controller
         {
             text = text ?? "";
             if (text == "") return;
+            CancelFallback();
             Credentials creds;
             try
             {

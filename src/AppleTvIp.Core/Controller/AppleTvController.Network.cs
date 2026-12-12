@@ -196,6 +196,7 @@ namespace AppleTvIp.Core.Controller
                 EndPairing();
                 Fail("Pairing interrupted", false);
                 Status(StatusCode.Fault, "Pairing interrupted; press Pair to try again");
+                FallBackLater();
             }
             else
             {

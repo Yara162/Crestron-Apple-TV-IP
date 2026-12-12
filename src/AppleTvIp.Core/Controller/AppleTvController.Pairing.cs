@@ -1,12 +1,22 @@
 using System;
 using AppleTvIp.Core.Codec;
 using AppleTvIp.Core.Companion;
+using AppleTvIp.Core.Platform;
 
 namespace AppleTvIp.Core.Controller
 {
     // Pair-verify (every connect) and pair-setup (the Pair button and a PIN).
     public sealed partial class AppleTvController
     {
+        /// <summary>After a pairing that ends without new credentials, reconnect with the saved ones this much later.</summary>
+        internal static readonly TimeSpan PairingFallbackDelay = TimeSpan.FromSeconds(30);
+
+        /// <summary>The Apple TV's answer (pair-setup M2) is given up on this long after the request.</summary>
+        internal static readonly TimeSpan PairingStepTimeout = TimeSpan.FromSeconds(15);
+
+        /// <summary>How long the PIN shown on the TV is waited for.</summary>
+        internal static readonly TimeSpan PinTimeout = TimeSpan.FromMinutes(5);
+
         private enum PairStep { M1, Pin, Working }
 
         private PairVerify _verify;
@@ -16,6 +26,7 @@ namespace AppleTvIp.Core.Controller
         private PairStep _pairStep;
         private bool _pinReady;
         private string _pin = "";
+        private ICancelable _fallback;
 
         // ------------------------------------------------------------ pair-verify
 
@@ -119,6 +130,10 @@ namespace AppleTvIp.Core.Controller
                 {
                     _setup = new PairSetup(_random);
                     Write(_setup.M1());
+                    After(PairingStepTimeout, "pairing timeout", () =>
+                    {
+                        if (_state == State.Pairing && _pairStep == PairStep.M1) PairFail("Pairing failed: timed out");
+                    });
                 });
             });
         }
@@ -128,6 +143,32 @@ namespace AppleTvIp.Core.Controller
             EndPairing();
             Fail("pairing: " + text, false);
             Status(StatusCode.Fault, text);
+            FallBackLater();
+        }
+
+        /// <summary>
+        /// A pairing ended without new credentials: if valid ones are saved, reconnect with them
+        /// <see cref="PairingFallbackDelay"/> later, leaving the error text readable until then.
+        /// The timer belongs to this generation and acts only while nothing else has started;
+        /// Pair, Unpair, SetCredentials and Stop cancel it.
+        /// </summary>
+        private void FallBackLater()
+        {
+            CancelFallback();
+            if (!_running || CurrentCredentials(out _) == null) return;
+            Log("reconnecting with the saved credentials in " + (int)PairingFallbackDelay.TotalSeconds + " s");
+            _fallback = After(PairingFallbackDelay, "pairing fallback", () =>
+            {
+                _fallback = null;
+                if (_running && _state == State.Idle) ConnectNow();
+            });
+        }
+
+        private void CancelFallback()
+        {
+            var fallback = _fallback;
+            _fallback = null;
+            fallback?.Cancel();
         }
 
         /// <summary>
@@ -174,6 +215,10 @@ namespace AppleTvIp.Core.Controller
                 _pairStep = PairStep.Pin;
                 Status(StatusCode.Initializing, "Pairing… enter the PIN shown on the TV");
                 ShowPinNeeded(true);
+                After(PinTimeout, "PIN timeout", () =>
+                {
+                    if (_state == State.Pairing && _pairStep == PairStep.Pin) PairFail("Pairing failed: timed out");
+                });
                 if (_pinReady) SubmitHeldPin(); // typed before the TV showed it
             }
             else if (state == 4)
