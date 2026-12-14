@@ -502,6 +502,94 @@ public class ModuleBridgeTests
         Assert.Empty(h.Peer.Named("_mcc"));
     }
 
+    /// <summary>The Apple TV on the LAN: answers discovery, accepts each new connection and every handshake step at once.</summary>
+    private static void AnswerLikeAnAppleTv(ControllerHarness h, HashSet<FakeTcpConnection> accepted)
+    {
+        h.Run();
+        h.AnswerDiscovery(); // ignored unless the controller is discovering
+        foreach (var c in h.Tcp.Connections.Where(c => accepted.Add(c)).ToList()) c.Connected();
+        h.Pump();
+    }
+
+    /// <summary>
+    /// The .usp's Main: Initialize (the bridge's start-up window, then the controller's Start), then at
+    /// once the wired Credentials$ and AirPlay_Credentials$; then 1.1 s with an Apple TV that answers.
+    /// </summary>
+    private static void UspStartWithWiredPairing(ControllerHarness h, string credentials, string airPlayCredentials = null)
+    {
+        var b = new ModuleBridge(new Sink(), h.Scheduler) { Controller = h.Controller };
+        var accepted = new HashSet<FakeTcpConnection>();
+        b.Started();
+        h.Controller.Start();
+        b.TextIn(Joins.InCredentials, credentials);
+        if (airPlayCredentials != null) b.TextIn(Joins.InAirPlayCredentials, airPlayCredentials);
+        AnswerLikeAnAppleTv(h, accepted);
+        h.Advance(0.5); // the start-up connect
+        AnswerLikeAnAppleTv(h, accepted);
+        h.Advance(0.6);
+        AnswerLikeAnAppleTv(h, accepted);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Wired_saved_pairing_re_sent_at_start_neither_rewrites_the_file_nor_reconnects(bool compact, bool savedNonCanonical)
+    {
+        var creds = FakeAppleTvSide.Creds();
+        // A file copied in by hand may hold upper-case hex and a line break: the same pairing.
+        string saved = savedNonCanonical ? creds.Format().ToUpperInvariant() + "\n" : creds.Format();
+        var h = new ControllerHarness(savedCredentials: saved);
+
+        UspStartWithWiredPairing(h, compact ? creds.FormatCompact() : creds.Format());
+
+        Assert.Equal("Connected", h.View.StatusText);
+        Assert.Single(h.Tcp.Connections);
+        Assert.False(h.Connection.Closed);
+        Assert.DoesNotContain(h.StorageKey + ".txt", h.Files.Writes);
+        Assert.Equal(saved, h.Files.Files[h.StorageKey + ".txt"]);
+    }
+
+    [Fact]
+    public void Wired_new_pairing_at_start_is_saved_and_connects_once()
+    {
+        var creds = FakeAppleTvSide.Creds();
+        var h = new ControllerHarness(); // nothing saved yet
+
+        UspStartWithWiredPairing(h, creds.FormatCompact());
+
+        Assert.Equal("Connected", h.View.StatusText);
+        Assert.Single(h.Tcp.Connections);
+        Assert.False(h.Connection.Closed);
+        Assert.Equal(new[] { h.StorageKey + ".txt" }, h.Files.Writes);
+        Assert.Equal(creds.Format(), h.Files.Files[h.StorageKey + ".txt"]);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Wired_saved_AirPlay_pairing_re_sent_at_start_is_not_saved_again(bool compact, bool savedNonCanonical)
+    {
+        var creds = FakeAppleTvSide.Creds();
+        var airPlay = Credentials.Parse(RealCreds);
+        string saved = savedNonCanonical ? airPlay.Format().ToUpperInvariant() + "\n" : airPlay.Format();
+        var h = new ControllerHarness(savedCredentials: creds.Format(), nowPlaying: true, savedAirPlayCredentials: saved);
+
+        UspStartWithWiredPairing(h, creds.FormatCompact(), compact ? airPlay.FormatCompact() : airPlay.Format());
+
+        Assert.Equal("Connected", h.View.StatusText);
+        Assert.Single(h.Tcp.Connections);
+        Assert.DoesNotContain(h.StorageKey + ".txt", h.Files.Writes);
+        Assert.DoesNotContain(h.StorageKey + "-airplay.txt", h.Files.Writes);
+        Assert.Equal(saved, h.Files.Files[h.StorageKey + "-airplay.txt"]);
+        Assert.Single(h.AirPlaySessions); // started once, when the remote connection was ready
+        Assert.Equal(airPlay.Format(), h.AirPlay.ConnectedWith.Format());
+        Assert.Equal(new[] { "Connect" }, h.AirPlay.Calls);
+    }
+
     [Fact]
     public void App_slot_after_the_window_is_applied_and_saved()
     {

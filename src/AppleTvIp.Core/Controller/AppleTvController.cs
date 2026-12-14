@@ -50,6 +50,7 @@ namespace AppleTvIp.Core.Controller
         private int _generation;
         private bool _running;
         private int _runId;
+        private bool _startupConnectPending; // Start's 0.5 s connect has not run (and nothing else has connected)
         private string _deviceName;
         private string _credentialsText = "";
         private bool? _connectedShown;
@@ -103,6 +104,7 @@ namespace AppleTvIp.Core.Controller
             _running = true;
             _attempt = 0;
             int run = ++_runId;
+            _startupConnectPending = true;
             LoadSlots(); // saved names show before the Apple TV's list arrives
             Status(StatusCode.Initializing, "Starting…");
             if (_deviceName != "") ToView("DeviceName", v => v.DeviceName(_deviceName));
@@ -110,7 +112,7 @@ namespace AppleTvIp.Core.Controller
             // Not if Pair was pressed in the meantime: that would cut the pairing off.
             _scheduler.After(StartupDelay, () =>
             {
-                if (run == _runId && !_pairing) Guard("connect", ConnectNow);
+                if (run == _runId && _startupConnectPending && !_pairing) Guard("connect", ConnectNow);
             });
         }
 
@@ -119,6 +121,7 @@ namespace AppleTvIp.Core.Controller
             CancelFallback();
             _running = false;
             _runId++;
+            _startupConnectPending = false;
             EndPairing();
             Reset();
             _state = State.Idle;
@@ -174,14 +177,23 @@ namespace AppleTvIp.Core.Controller
                 Status(StatusCode.Compromised, "Credentials invalid");
                 return;
             }
-            if (creds.Format() == _credentialsText)
+            // Compared with the saved pairing (read from the file if not yet loaded), in canonical
+            // form: SIMPL+ re-sends a wired Credentials$ right after Start, before anything is loaded.
+            var current = CurrentCredentials(out _);
+            if (current != null && creds.Format() == current.Format())
             {
                 Log("credentials unchanged: ignored");
                 return;
             }
             Save(creds);
             _attempt = 0;
-            if (_running) ConnectNow();
+            if (!_running) return;
+            if (_startupConnectPending && !_pairing)
+            {
+                Log("credentials: the start-up connect will use them");
+                return;
+            }
+            ConnectNow();
         }
 
         // ------------------------------------------------------------ outputs
@@ -413,6 +425,7 @@ namespace AppleTvIp.Core.Controller
 
         private void ConnectNow()
         {
+            _startupConnectPending = false; // whatever connects first replaces the start-up connect
             EndPairing();
             Reset();
             var creds = CurrentCredentials(out string why);

@@ -120,7 +120,10 @@ namespace AppleTvIp.Core.Controller
                 NpStatus("AirPlay credentials invalid");
                 return;
             }
-            if (creds.Format() == _airPlayText)
+            // Compared with the saved pairing (read from the file if not yet loaded) in canonical form,
+            // so a wired AirPlay_Credentials$ re-sent at every start is not saved again.
+            var current = LoadAirPlay(out _);
+            if (current != null && creds.Format() == current.Format())
             {
                 Log("AirPlay credentials unchanged: ignored");
                 return;
