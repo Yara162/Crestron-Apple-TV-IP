@@ -20,6 +20,7 @@ internal static class Program
     private sealed class ConsoleLog : ILog
     {
         public void Debug(string message) => Out("[log] " + message);
+        public void Error(string message) => Out("[error] " + message);
     }
 
     private sealed class ConsoleView : IControllerView

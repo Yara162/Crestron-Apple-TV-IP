@@ -254,6 +254,7 @@ namespace AppleTvIp.Core.AirPlay
             catch (Exception e)
             {
                 Log(what + " failed: " + e.GetType().Name + ": " + e.Message);
+                LogError(what, e);
                 try { Fail(what + " failed: " + e.Message, true); }
                 catch (Exception inner) { Log("close failed: " + inner.Message); }
             }
@@ -306,6 +307,14 @@ namespace AppleTvIp.Core.AirPlay
         {
             if (_log == null) return;
             try { _log.Debug("AirPlay: " + text); }
+            catch (Exception) { /* logging must not break the session */ }
+        }
+
+        /// <summary>An unexpected exception, for the error log (rate-limited by the module).</summary>
+        private void LogError(string what, Exception e)
+        {
+            if (_log == null) return;
+            try { _log.Error("AirPlay: " + what + " failed: " + ErrorText.Describe(e)); }
             catch (Exception) { /* logging must not break the session */ }
         }
 

@@ -122,6 +122,29 @@ public class ModuleHostTests
     }
 
     [Fact]
+    public void Each_module_rate_limits_its_error_log()
+    {
+        IScheduler scheduler = null;
+        var log = new ListLog();
+        using var host = new ModuleHost(new ModuleSettings { IpAddress = "127.0.0.1" }, new Sink(), log, new MemoryFileStore(),
+            s => { scheduler = s; return new FakeTcpConnector(s); }, s => new FakeUdpFactory(s));
+        for (int i = 1; i <= 8; i++)
+        {
+            string text = "boom " + i;
+            scheduler.Post(() => throw new InvalidOperationException(text));
+        }
+        using var done = new ManualResetEventSlim();
+        scheduler.Post(done.Set);
+        Assert.True(done.Wait(3000));
+
+        var errors = log.ErrorLines();
+        Assert.Equal(6, errors.Count);
+        Assert.StartsWith("scheduler: task failed: InvalidOperationException: boom 5", errors[4]);
+        Assert.Equal(ErrorLimitedLog.SuppressedText, errors[5]);
+        Assert.True(log.Has("boom 8"), "the debug log still sees every failure");
+    }
+
+    [Fact]
     public void The_controller_exists_when_Start_returns()
     {
         // SIMPL+ raises inputs right after Initialize: a Credentials$ value must not be lost.

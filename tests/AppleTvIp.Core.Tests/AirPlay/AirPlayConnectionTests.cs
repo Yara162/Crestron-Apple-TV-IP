@@ -596,6 +596,21 @@ public class AirPlayConnectionTests
     }
 
     [Fact]
+    public void An_exception_in_a_guarded_callback_reaches_the_error_log()
+    {
+        var (_, _, data) = Ready();
+        _events.Seen.Clear();
+        byte[] frame = DataStream.EncodeSync(0x100000042UL, new List<byte[]> { Mrp.Command(Mrp.Cmd.Toggle) });
+        for (int i = DataStream.HeaderSize; i < frame.Length; i++) frame[i] = 0; // the payload is no longer a bplist
+        data.Send(frame);
+        _sched.RunPending();
+        Assert.Single(_events.Seen);
+        Assert.StartsWith("closed retry: data frame failed: ", _events.Seen[0]);
+        var error = Assert.Single(_log.ErrorLines());
+        Assert.StartsWith("AirPlay: data frame failed: ", error);
+    }
+
+    [Fact]
     public void An_exception_in_an_event_handler_is_logged_and_does_not_escape()
     {
         _events.OnReadyHook = () => throw new InvalidOperationException("boom");

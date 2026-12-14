@@ -355,6 +355,22 @@ public class ControllerConnectionTests
     }
 
     [Fact]
+    public void An_unexpected_exception_reaches_the_error_log_and_becomes_a_retry()
+    {
+        FlakyScheduler flaky = null;
+        var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format(),
+            wrapScheduler: s => flaky = new FlakyScheduler(s));
+        h.Controller.Start();
+        h.Run();
+        flaky.ThrowOnNextAfter = true; // the start-up connect's discovery timer
+        h.Advance(0.5);
+        var error = Assert.Single(h.Log.ErrorLines());
+        Assert.StartsWith("connect failed: InvalidOperationException: scheduler refused a timer", error);
+        Assert.DoesNotContain(FakeAppleTvSide.Creds().Format().Substring(0, 16), error); // never the credentials
+        Assert.Equal("Connection lost, retrying in 2s", h.View.StatusText);
+    }
+
+    [Fact]
     public void A_view_that_throws_is_logged_and_the_session_carries_on()
     {
         var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format());
@@ -365,6 +381,7 @@ public class ControllerConnectionTests
         h.Start();
         h.DiscoverConnectAndPump(); // must not throw out of the scheduler
         Assert.True(h.Log.Has("boom"));
+        Assert.StartsWith("view Connected failed: InvalidOperationException: boom", Assert.Single(h.Log.ErrorLines()));
         Assert.Equal("Connected", h.View.StatusText);
         Assert.False(h.Connection.Closed);
     }

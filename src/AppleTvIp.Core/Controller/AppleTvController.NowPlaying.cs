@@ -170,6 +170,7 @@ namespace AppleTvIp.Core.Controller
             }
             catch (Exception e)
             {
+                LogError("Now Playing: " + what, e);
                 try
                 {
                     Log("Now Playing: " + what + " failed: " + e.GetType().Name + ": " + e.Message);
@@ -178,6 +179,7 @@ namespace AppleTvIp.Core.Controller
                 catch (Exception inner)
                 {
                     Log("Now Playing: " + what + " failed: " + inner.Message);
+                    LogError("Now Playing: " + what + " recovery", inner);
                 }
             }
         }

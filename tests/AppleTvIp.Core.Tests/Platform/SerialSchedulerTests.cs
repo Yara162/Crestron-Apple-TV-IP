@@ -155,6 +155,20 @@ public class SerialSchedulerTests
     private sealed class ThrowingLog : ILog
     {
         public void Debug(string message) => throw new InvalidOperationException("log failed");
+        public void Error(string message) => throw new InvalidOperationException("log failed");
+    }
+
+    [Fact]
+    public void A_throwing_action_reaches_the_error_log()
+    {
+        var log = new ListLog();
+        using var scheduler = new SerialScheduler(log);
+        using var done = new ManualResetEventSlim();
+        scheduler.Post(() => throw new InvalidOperationException("boom"));
+        scheduler.Post(done.Set);
+        Assert.True(done.Wait(Wait));
+        var error = Assert.Single(log.ErrorLines());
+        Assert.StartsWith("scheduler: task failed: InvalidOperationException: boom", error);
     }
 
     [Fact]

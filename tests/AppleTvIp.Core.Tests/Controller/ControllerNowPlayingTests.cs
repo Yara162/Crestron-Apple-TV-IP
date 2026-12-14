@@ -462,6 +462,19 @@ public class ControllerNowPlayingTests
     }
 
     [Fact]
+    public void An_unexpected_Now_Playing_exception_reaches_the_error_log()
+    {
+        var h = new ControllerHarness(savedCredentials: FakeAppleTvSide.Creds().Format(), nowPlaying: true,
+            savedAirPlayCredentials: AirPlayCreds);
+        h.Controller.AirPlaySessionFactory = (o, e) => throw new InvalidOperationException("no sockets left");
+        h.Start();
+        h.DiscoverConnectAndPump();
+        Assert.Equal("Connected", h.View.StatusText);
+        var error = Assert.Single(h.Log.ErrorLines());
+        Assert.StartsWith("Now Playing: AirPlay start failed: InvalidOperationException: no sockets left", error);
+    }
+
+    [Fact]
     public void Airplay_pair_required_stops_without_retrying()
     {
         var h = NowPlayingReady();

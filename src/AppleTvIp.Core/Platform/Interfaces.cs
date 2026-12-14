@@ -70,7 +70,14 @@ namespace AppleTvIp.Core.Platform
 
     public interface ILog
     {
+        /// <summary>A diagnostic line (on a processor: the console, while Debug is on).</summary>
         void Debug(string message);
+
+        /// <summary>
+        /// An unexpected exception (on a processor: the error log). Never pass credentials. A module
+        /// rate-limits these (<see cref="ErrorLimitedLog"/>).
+        /// </summary>
+        void Error(string message);
     }
 
     public interface IRandomSource

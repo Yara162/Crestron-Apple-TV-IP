@@ -124,7 +124,7 @@ Other texts may appear: when pairing or connecting fails the module shows the er
 ## Debug output and logs
 
 - Set **Debug** to On to write a log of what the module is doing to the processor console (every line starts with `AppleTV-IP[<ip or name>]:`). Watch it in Toolbox's console, or over SSH.
-- The error log gets one notice when the module starts, with its version, and unexpected errors only. An Apple TV that is off or unplugged does not fill it.
+- The error log gets one notice when the module starts, with its version, and unexpected errors only, each starting with `AppleTV-IP[<ip or name>]:`. At most five errors an hour are written for each module, then one line saying the rest are suppressed (turn Debug on to see them all). An Apple TV that is off or unplugged does not fill it.
 - Credentials are never logged.
 - With Debug off, the module is quiet.
 

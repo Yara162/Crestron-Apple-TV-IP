@@ -205,6 +205,13 @@ namespace AppleTvIp.Core.Controller
             catch (Exception) { /* nowhere left to report it */ }
         }
 
+        /// <summary>An unexpected exception, for the error log (rate-limited by the module); never fails the caller.</summary>
+        private void LogError(string what, Exception e)
+        {
+            try { _log.Error(what + " failed: " + ErrorText.Describe(e)); }
+            catch (Exception) { /* nowhere left to report it */ }
+        }
+
         /// <summary>
         /// Calls the view; an exception there is logged and the caller carries on, so a failing
         /// output can never cut a state change (or the timer that follows it) short.
@@ -218,6 +225,7 @@ namespace AppleTvIp.Core.Controller
             catch (Exception e)
             {
                 Log("view " + what + " failed: " + e.GetType().Name + ": " + e.Message);
+                LogError("view " + what, e);
             }
         }
 
@@ -261,6 +269,7 @@ namespace AppleTvIp.Core.Controller
             }
             catch (Exception e)
             {
+                LogError(what, e);
                 try
                 {
                     OnUnexpected(what, e);
@@ -268,6 +277,7 @@ namespace AppleTvIp.Core.Controller
                 catch (Exception inner)
                 {
                     Log(what + " failed: " + inner.Message);
+                    LogError(what + " recovery", inner);
                 }
             }
         }

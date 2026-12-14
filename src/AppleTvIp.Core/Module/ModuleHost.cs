@@ -24,6 +24,8 @@ namespace AppleTvIp.Core.Module
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
             if (sink == null) throw new ArgumentNullException(nameof(sink));
+            if (log == null) throw new ArgumentNullException(nameof(log));
+            log = new ErrorLimitedLog(log); // one limit per module, shared by the scheduler and the controller
             _scheduler = new SerialScheduler(log);
             try
             {
