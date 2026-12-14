@@ -62,7 +62,7 @@ A constant wired into `Credentials$` or `AirPlay_Credentials$` is applied again 
 
 ## Storage
 
-The module saves its files on the processor, in `/user/AppleTV-IP/` (this exact folder is to be confirmed in the RMC4 test; not yet verified on hardware):
+The module saves its files on the processor, in `/user/AppleTV-IP/`:
 
 | File | Holds |
 | --- | --- |

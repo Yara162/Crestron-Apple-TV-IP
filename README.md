@@ -23,8 +23,6 @@ The module is 4-Series only. The SIMPL+ category is not set yet (the symbol show
 
 Confirmed on a PC against that Apple TV: discovery by IP address and by name, PIN pairing (one and two steps), reconnecting from the saved pairing, every remote key, keyboard, app launch and Now Playing (Apple TV app; position, seek and play/pause). Confirmed on the RMC4 with the shipped `AppleTV-IP.dll`, driven from a test program: two-step PIN pairing, pairing storage in `/user/AppleTV-IP/`, the remote connection and app list, Now Playing in the TV app and Apple Music (seek, play/pause, next, repeat, shuffle), keyboard, and reconnecting with no PIN after a program restart and after a reboot. Not yet confirmed on hardware: the SIMPL+ module wrapper in a compiled SIMPL Windows program.
 
-RMC4 module test: pending. Not yet checked on the processor: the module loaded from SIMPL Windows, pairing, the remote, Now Playing, the `/user/AppleTV-IP/` storage folder, and surviving program loads and reboots.
-
 Also covered by unit tests and an end-to-end test against a fake Apple TV built on pyatv's server-side code.
 
 ## Development
