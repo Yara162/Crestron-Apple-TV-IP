@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Hardware test host for the shipped module, without SIMPL Windows: a SIMPL# Pro program that
+    loads AppleTV-IP.dll unpacked from dist/AppleTV-IP.clz (the exact shipped file) and drives it
+    from the console.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>AppleTvIp.ModuleHarness</RootNamespace>
+    <AssemblyName>AppleTvIp.ModuleHarness</AssemblyName>
+    <ProgramEntryPoint>AppleTvIp.ModuleHarness.ControlSystem</ProgramEntryPoint>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Crestron.SimplSharp.SDK.Program" Version="2.22.59" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="AppleTV-IP">
+      <HintPath>$(IntermediateOutputPath)clz\AppleTV-IP.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <!-- Join numbers by name; the merged DLL keeps Core internal. -->
+    <Compile Include="..\..\src\AppleTvIp.Core\Module\Joins.cs" Link="Joins.cs" />
+  </ItemGroup>
+  <Target Name="UnpackShippedLibrary" BeforeTargets="ResolveAssemblyReferences">
+    <Unzip SourceFiles="..\..\dist\AppleTV-IP.clz" DestinationFolder="$(IntermediateOutputPath)clz" OverwriteReadOnlyFiles="true" />
+  </Target>
+</Project>
