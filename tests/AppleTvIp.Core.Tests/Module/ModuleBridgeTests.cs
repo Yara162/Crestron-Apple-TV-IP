@@ -40,6 +40,63 @@ public class ModuleBridgeTests
 
     // ---------------------------------------------------------------- outputs
 
+    private sealed class CountingSink : IJoinSink
+    {
+        public List<(char Kind, ushort Id, string Value)> Sent { get; } = new();
+        public void Digital(ushort id, bool value) => Sent.Add(('D', id, value ? "1" : "0"));
+        public void Analog(ushort id, ushort value) => Sent.Add(('A', id, value.ToString()));
+        public void Text(ushort id, string value) => Sent.Add(('S', id, value));
+        public int Count(char kind, ushort id) => Sent.Count(x => x.Kind == kind && x.Id == id);
+    }
+
+    // Found on the RMC4: every second's position update re-sent NP_Title$, NP_Artist$ and
+    // NP_State$ unchanged, and in SIMPL each one is a change event for whatever hangs off it.
+    [Fact]
+    public void An_output_is_sent_only_when_its_value_changes()
+    {
+        var sink = new CountingSink();
+        var b = new ModuleBridge(sink, new ManualScheduler());
+
+        b.NowPlaying(new NowPlayingView { Title = "Severance", State = "Playing", Playing = true, Position = 10, PositionText = "0:10" });
+        b.NowPlaying(new NowPlayingView { Title = "Severance", State = "Playing", Playing = true, Position = 11, PositionText = "0:11" });
+        b.Status(StatusCode.Ok, "Connected");
+        b.Status(StatusCode.Ok, "Connected");
+        b.Connected(true);
+        b.Connected(true);
+
+        Assert.Equal(1, sink.Count('S', Joins.NpTitle));
+        Assert.Equal(1, sink.Count('S', Joins.NpState));
+        Assert.Equal(1, sink.Count('D', Joins.NpPlaying));
+        Assert.Equal(2, sink.Count('S', Joins.NpPositionText));
+        Assert.Equal(2, sink.Count('A', Joins.NpPosition));
+        Assert.Equal(1, sink.Count('S', Joins.Status));
+        Assert.Equal(1, sink.Count('A', Joins.StatusCode));
+        Assert.Equal(1, sink.Count('D', Joins.Connected));
+
+        // A real change still goes out, and going back to an earlier value is a change too.
+        b.NowPlaying(new NowPlayingView { Title = "Other", State = "Playing", Playing = true, Position = 11, PositionText = "0:11" });
+        b.NowPlaying(new NowPlayingView { Title = "Severance", State = "Playing", Playing = true, Position = 11, PositionText = "0:11" });
+        Assert.Equal(3, sink.Count('S', Joins.NpTitle));
+        Assert.Equal(new[] { "Severance", "Other", "Severance" },
+            sink.Sent.Where(x => x.Kind == 'S' && x.Id == Joins.NpTitle).Select(x => x.Value));
+    }
+
+    [Fact]
+    public void The_first_value_of_every_output_is_sent_even_when_empty_or_zero()
+    {
+        var sink = new CountingSink();
+        var b = new ModuleBridge(sink, new ManualScheduler());
+
+        b.NowPlaying(new NowPlayingView());
+        b.Connected(false);
+        b.Credentials("");
+
+        Assert.Equal(1, sink.Count('S', Joins.NpTitle));
+        Assert.Equal(1, sink.Count('A', Joins.NpPosition));
+        Assert.Equal(1, sink.Count('D', Joins.Connected));
+        Assert.Equal(1, sink.Count('S', Joins.CredentialsOut));
+    }
+
     // A real pairing: UUID pairing ids make the pyatv string 275 characters.
     private static readonly string RealCreds =
         string.Concat(Enumerable.Repeat("ab", 32)) + ":" + string.Concat(Enumerable.Repeat("cd", 32)) + ":" +

@@ -26,7 +26,7 @@ The module has no Sleep or Wake signal for this reason. If someone puts the Appl
    - **Device_Name**, with `IP_Address` blank: the Apple TV's name as shown in Settings > General > About > Name (for example "Living room Apple TV"; capitals don't matter). The module finds it on the network by that name.
    - **Now_Playing**: Off or On. On adds a second pairing step and the Now Playing signals.
    - **Debug**: Off or On. On writes a log to the processor console.
-5. Wire the signals you need (see [JOINS.md](JOINS.md)) and load the program.
+5. Wire the signals you need (see [JOINS.md](JOINS.md)). SIMPL Windows treats the symbol as incomplete until every input has something on it, so tie off the ones you don't use (right-click the symbol and choose Make Symbol Complete, or wire `0` and `""` by hand). Outputs can be left unconnected. Then compile and load the program.
 
 ## Pairing
 

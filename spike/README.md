@@ -132,3 +132,25 @@ Not covered here: the SIMPL+ wrapper itself (signal wiring in a compiled SIMPL p
 through SIMPL signals, error-log noise from unconnected outputs). With Debug on, the console log
 shows "…" in status lines as "&"; the `Status$` output itself carries "...".
 
+## The SIMPL+ module in a compiled SIMPL Windows program (Dec 13, 2026)
+
+`spike/simpl-test/AppleTV-IP-Module-Test.smw`: a bare RMC4 program with the `Apple TV IP`
+symbol (IP `"10.0.5.118"`, Now_Playing On, Debug On), 35 named test signals and the other inputs
+tied off. Compiled in SIMPL Windows 4.32 and loaded into slot 1; driven with `SETSIGNAL` and read
+with `MDBGSIGNAL` from the console.
+
+| Check | Result |
+|---|---|
+| Start-up | `module 1.0.0 started` (SimplPlus[App01]); connected from the saved pairing with no PIN |
+| Now Playing | `NP_Connected` 1; title, state, position text, position and progress update every second |
+| App slots | `App_Count` 106; `App_Slot$[1]` = "Netflix" set `App_Name$[1]`; `App_Launch[1]` opened it |
+| Keys | Home and Up pulses, Right held 2 s: all acted on the TV (seen by the owner) |
+| Unpair | both credentials outputs cleared, `Status$` "Not paired", only the apps file left in `/user/AppleTV-IP/` |
+| Pair through `PIN$` | PIN 1 then PIN 2; both pairings saved (192-character outputs, 275-byte files); reconnected; slot 1 kept "Netflix" |
+| Error log | only the start notice: nothing from unconnected outputs, no module errors |
+
+Found here: `NP_Title$`, `NP_Artist$` and `NP_State$` were re-sent every second with unchanged
+values (each one a change event in SIMPL). And SIMPL Windows' first compile on a clean folder failed
+at `AppleTvModule atv;` (line 126, "Statement outside of function scope"); it compiled once
+`SPlsWork` held the files a standalone `SPlusCC` compile generates.
+

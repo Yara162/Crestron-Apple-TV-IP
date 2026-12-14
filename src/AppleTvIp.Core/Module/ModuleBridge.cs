@@ -103,40 +103,77 @@ namespace AppleTvIp.Core.Module
 
         private static ushort Clamp(int value) => value < 0 ? (ushort)0 : value > 65535 ? (ushort)65535 : (ushort)value;
 
-        private void Text(ushort id, string value) => _sink.Text(id, ToSimpl(value));
+        private void Text(ushort id, string value) => SendText(id, ToSimpl(value));
+
+        // Each output goes to SIMPL+ only when its value differs from the last one sent: in SIMPL every
+        // write to a serial or analog output is a change event, and Now Playing redraws once a second.
+        private readonly Dictionary<ushort, bool> _sentDigital = new Dictionary<ushort, bool>();
+        private readonly Dictionary<ushort, ushort> _sentAnalog = new Dictionary<ushort, ushort>();
+        private readonly Dictionary<ushort, string> _sentText = new Dictionary<ushort, string>();
+
+        private void SendDigital(ushort id, bool value)
+        {
+            lock (_sentDigital)
+            {
+                if (_sentDigital.TryGetValue(id, out bool last) && last == value) return;
+                _sentDigital[id] = value;
+            }
+            _sink.Digital(id, value);
+        }
+
+        private void SendAnalog(ushort id, ushort value)
+        {
+            lock (_sentAnalog)
+            {
+                if (_sentAnalog.TryGetValue(id, out ushort last) && last == value) return;
+                _sentAnalog[id] = value;
+            }
+            _sink.Analog(id, value);
+        }
+
+        private void SendText(ushort id, string value)
+        {
+            value = value ?? "";
+            lock (_sentText)
+            {
+                if (_sentText.TryGetValue(id, out string last) && last == value) return;
+                _sentText[id] = value;
+            }
+            _sink.Text(id, value);
+        }
 
         // ------------------------------------------------------------ IControllerView
 
         public void Status(StatusCode code, string text)
         {
-            _sink.Analog(Joins.StatusCode, Clamp((int)code));
+            SendAnalog(Joins.StatusCode, Clamp((int)code));
             Text(Joins.Status, text);
         }
 
-        public void Connected(bool on) => _sink.Digital(Joins.Connected, on);
+        public void Connected(bool on) => SendDigital(Joins.Connected, on);
 
         public void DeviceName(string name) => Text(Joins.DeviceNameOut, name);
 
         public void Credentials(string text) => CredentialText(Joins.CredentialsOut, text);
 
-        public void PinNeeded(bool on) => _sink.Digital(Joins.PinNeeded, on);
+        public void PinNeeded(bool on) => SendDigital(Joins.PinNeeded, on);
 
         public void Availability(MediaFlags flags)
         {
-            _sink.Digital(Joins.AvailPlay, (flags & MediaFlags.Play) != 0);
-            _sink.Digital(Joins.AvailPause, (flags & MediaFlags.Pause) != 0);
-            _sink.Digital(Joins.AvailNext, (flags & MediaFlags.Next) != 0);
-            _sink.Digital(Joins.AvailPrevious, (flags & MediaFlags.Previous) != 0);
-            _sink.Digital(Joins.AvailFastForward, (flags & MediaFlags.FastForward) != 0);
-            _sink.Digital(Joins.AvailRewind, (flags & MediaFlags.Rewind) != 0);
-            _sink.Digital(Joins.AvailVolume, (flags & MediaFlags.Volume) != 0);
-            _sink.Digital(Joins.AvailSkipForward, (flags & MediaFlags.SkipForward) != 0);
-            _sink.Digital(Joins.AvailSkipBack, (flags & MediaFlags.SkipBackward) != 0);
+            SendDigital(Joins.AvailPlay, (flags & MediaFlags.Play) != 0);
+            SendDigital(Joins.AvailPause, (flags & MediaFlags.Pause) != 0);
+            SendDigital(Joins.AvailNext, (flags & MediaFlags.Next) != 0);
+            SendDigital(Joins.AvailPrevious, (flags & MediaFlags.Previous) != 0);
+            SendDigital(Joins.AvailFastForward, (flags & MediaFlags.FastForward) != 0);
+            SendDigital(Joins.AvailRewind, (flags & MediaFlags.Rewind) != 0);
+            SendDigital(Joins.AvailVolume, (flags & MediaFlags.Volume) != 0);
+            SendDigital(Joins.AvailSkipForward, (flags & MediaFlags.SkipForward) != 0);
+            SendDigital(Joins.AvailSkipBack, (flags & MediaFlags.SkipBackward) != 0);
         }
 
         public void Keyboard(bool active, string text)
         {
-            _sink.Digital(Joins.KeyboardActive, active);
+            SendDigital(Joins.KeyboardActive, active);
             if (text != null) Text(Joins.KeyboardText, text);
         }
 
@@ -154,7 +191,7 @@ namespace AppleTvIp.Core.Module
             }
         }
 
-        public void AppCount(int installed) => _sink.Analog(Joins.AppCount, Clamp(installed));
+        public void AppCount(int installed) => SendAnalog(Joins.AppCount, Clamp(installed));
 
         public void AirPlayCredentials(string text) => CredentialText(Joins.AirPlayCredentialsOut, text);
 
@@ -173,10 +210,10 @@ namespace AppleTvIp.Core.Module
                 catch (FormatException) { shown = Map(text); }
                 if (shown.Length > MaxText) shown = "";
             }
-            _sink.Text(id, shown);
+            SendText(id, shown);
         }
 
-        public void NowPlayingConnected(bool on) => _sink.Digital(Joins.NpConnected, on);
+        public void NowPlayingConnected(bool on) => SendDigital(Joins.NpConnected, on);
 
         public void NowPlayingStatus(string text) => Text(Joins.NpStatus, text);
 
@@ -191,12 +228,12 @@ namespace AppleTvIp.Core.Module
             Text(Joins.NpState, view.State);
             Text(Joins.NpPositionText, view.PositionText);
             Text(Joins.NpDurationText, view.DurationText);
-            _sink.Digital(Joins.NpPlaying, view.Playing);
-            _sink.Digital(Joins.NpShuffleOn, view.Shuffle);
-            _sink.Analog(Joins.NpPosition, Clamp(view.Position));
-            _sink.Analog(Joins.NpDuration, Clamp(view.Duration));
-            _sink.Analog(Joins.NpProgress, Clamp(view.Progress));
-            _sink.Analog(Joins.NpRepeatState, Clamp(view.RepeatState));
+            SendDigital(Joins.NpPlaying, view.Playing);
+            SendDigital(Joins.NpShuffleOn, view.Shuffle);
+            SendAnalog(Joins.NpPosition, Clamp(view.Position));
+            SendAnalog(Joins.NpDuration, Clamp(view.Duration));
+            SendAnalog(Joins.NpProgress, Clamp(view.Progress));
+            SendAnalog(Joins.NpRepeatState, Clamp(view.RepeatState));
         }
 
         // ------------------------------------------------------------ inputs
