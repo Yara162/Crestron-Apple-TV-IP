@@ -8,6 +8,7 @@ namespace AppleTvIp.Core.Tests.E2E;
 /// tests/e2e/run.lua). Needs the venv from tools/setup_e2e.ps1; skipped without it.
 /// </summary>
 [Trait("Category", "E2E")]
+[Collection(RealSocketsCollection.Name)]
 public class CompanionE2ETests
 {
     private const string PinPrompt = "Pairing… enter the PIN shown on the TV";

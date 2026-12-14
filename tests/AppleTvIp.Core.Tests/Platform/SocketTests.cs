@@ -6,6 +6,7 @@ using AppleTvIp.Core.Tests.Fakes;
 
 namespace AppleTvIp.Core.Tests.Platform;
 
+[Collection(RealSocketsCollection.Name)]
 public class SocketTests
 {
     private sealed class QueueHandler : ITcpHandler

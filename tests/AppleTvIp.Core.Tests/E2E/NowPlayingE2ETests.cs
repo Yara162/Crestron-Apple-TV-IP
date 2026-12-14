@@ -8,6 +8,7 @@ namespace AppleTvIp.Core.Tests.E2E;
 /// tests/e2e/run.lua). Needs the venv from tools/setup_e2e.ps1; skipped without it.
 /// </summary>
 [Trait("Category", "E2E")]
+[Collection(RealSocketsCollection.Name)]
 public class NowPlayingE2ETests
 {
     private static void Check(bool ok, string what, string detail = "") => Assert.True(ok, what + (detail == "" ? "" : "\n" + detail));

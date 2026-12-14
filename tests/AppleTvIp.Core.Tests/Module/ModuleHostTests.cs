@@ -5,6 +5,7 @@ using AppleTvIp.Core.Tests.Fakes;
 
 namespace AppleTvIp.Core.Tests.Module;
 
+[Collection(RealSocketsCollection.Name)]
 public class ModuleHostTests
 {
     private sealed class Sink : IJoinSink
@@ -133,7 +134,8 @@ public class ModuleHostTests
         host.Bridge.DigitalIn(Joins.InKeyUp, false);
         host.Bridge.AnalogIn(Joins.InNpSeek, 5);
         host.Bridge.TextIn(Joins.InPin, "1234");
-        Assert.True(sw.ElapsedMilliseconds < 50, "inputs took " + sw.ElapsedMilliseconds + " ms");
+        // Far below the 3 s block: the inputs only post. (Loose, so a loaded machine cannot fail it.)
+        Assert.True(sw.ElapsedMilliseconds < 500, "inputs took " + sw.ElapsedMilliseconds + " ms");
         release.Set();
     }
 
