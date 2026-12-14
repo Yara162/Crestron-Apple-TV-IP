@@ -12,9 +12,12 @@ public class ModuleHostTests
         public Dictionary<ushort, bool> D { get; } = new();
         public Dictionary<ushort, ushort> A { get; } = new();
         public Dictionary<ushort, string> T { get; } = new();
+        /// <summary>Every text output, in order (under the lock of <see cref="T"/>).</summary>
+        public List<(ushort Id, string Value)> TextHistory { get; } = new();
         public void Digital(ushort id, bool value) { lock (D) D[id] = value; }
         public void Analog(ushort id, ushort value) { lock (A) A[id] = value; }
-        public void Text(ushort id, string value) { lock (T) T[id] = value; }
+        public void Text(ushort id, string value) { lock (T) { T[id] = value; TextHistory.Add((id, value)); } }
+        public string Get(ushort id) { lock (T) return T.TryGetValue(id, out var v) ? v : null; }
     }
 
     /// <summary>A real UDP factory whose endpoints report when they are closed.</summary>
@@ -79,24 +82,37 @@ public class ModuleHostTests
     [Fact]
     public void Two_modules_keep_separate_state()
     {
+        // On a processor every module shares one folder (/user/AppleTV-IP/), kept apart only by the
+        // storage key (the IP address here): so both hosts share one store.
         var sinkA = new Sink();
         var sinkB = new Sink();
-        var filesA = new MemoryFileStore();
-        var filesB = new MemoryFileStore();
-        using var a = new ModuleHost(new ModuleSettings { IpAddress = "127.0.0.1" }, sinkA, new ListLog(), filesA,
+        var files = new MemoryFileStore();
+        IScheduler schedulerB = null;
+        using var a = new ModuleHost(new ModuleSettings { IpAddress = "127.0.0.1" }, sinkA, new ListLog(), files,
             s => new FakeTcpConnector(s), s => new FakeUdpFactory(s));
-        using var b = new ModuleHost(new ModuleSettings { IpAddress = "127.0.0.2" }, sinkB, new ListLog(), filesB,
-            s => new FakeTcpConnector(s), s => new FakeUdpFactory(s));
+        using var b = new ModuleHost(new ModuleSettings { IpAddress = "127.0.0.2" }, sinkB, new ListLog(), files,
+            s => { schedulerB = s; return new FakeTcpConnector(s); }, s => new FakeUdpFactory(s));
         Assert.NotSame(a.Bridge, b.Bridge);
         a.Start();
         b.Start();
 
-        // Pasting credentials into A saves them in A's store only and shows them only on A's outputs.
+        // A pairing pasted into A is saved under A's key and shown on A's outputs only.
         a.Bridge.TextIn(Joins.InCredentials, Controller.ControllerHarness.ValidCreds);
-        Assert.True(WaitFor(() => filesA.Files.Count > 0, 2000), "A saved its credentials");
-        Assert.Empty(filesB.Files);
-        Assert.True(WaitFor(() => { lock (sinkA.T) return sinkA.T.ContainsKey(Joins.Status); }, 2000));
-        lock (sinkB.T) Assert.DoesNotContain(Joins.CredentialsOut, sinkB.T.Keys.Where(k => sinkB.T[k] == Controller.ControllerHarness.ValidCreds));
+        Assert.True(WaitFor(() => files.Names().Contains("127_0_0_1.txt"), 2000), "A saved its credentials under its own key");
+        Assert.True(WaitFor(() => !string.IsNullOrEmpty(sinkA.Get(Joins.CredentialsOut)), 2000), "A shows its pairing");
+        // B's start-up connect (0.5 s) has looked for its own pairing, and B's queue has run dry.
+        Assert.True(WaitFor(() => sinkB.Get(Joins.Status) is string st && !st.StartsWith("Starting", StringComparison.Ordinal), 3000),
+            "B never ran its start-up connect");
+        using (var drained = new ManualResetEventSlim())
+        {
+            schedulerB.Post(drained.Set);
+            Assert.True(drained.Wait(2000));
+        }
+
+        Assert.All(files.Names(), name => Assert.StartsWith("127_0_0_1", name));
+        lock (files.Files) Assert.DoesNotContain(files.Writes, name => name.StartsWith("127_0_0_2", StringComparison.Ordinal));
+        lock (sinkB.T) Assert.DoesNotContain(sinkB.TextHistory, t => t.Id == Joins.CredentialsOut && t.Value != "");
+        Assert.Equal("Not paired", sinkB.Get(Joins.Status));
     }
 
     [Fact]
