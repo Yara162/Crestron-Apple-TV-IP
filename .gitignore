@@ -6,3 +6,5 @@ __pycache__/
 *.pyc
 .superpowers/
 .venv-e2e/
+spike/simpl-test/
+spike/simpl-clean/
