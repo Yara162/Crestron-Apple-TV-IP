@@ -21,7 +21,7 @@ The module is 4-Series only. The SIMPL+ category is not set yet (the symbol show
 | Apple TV | Apple TV 4K (A2737, AppleTV14,1), tvOS 27.2.1 |
 | Processor | RMC4, firmware 2.8006.00323.01 |
 
-Confirmed on a PC against that Apple TV: discovery by IP address and by name, PIN pairing (one and two steps), reconnecting from the saved pairing, every remote key, keyboard, app launch and Now Playing (Apple TV app; position, seek and play/pause). Confirmed on the RMC4: the protocol library (Core) and BouncyCastle run and pass their crypto checks, mDNS and TCP work, and one pairing step takes about 3.7 s.
+Confirmed on a PC against that Apple TV: discovery by IP address and by name, PIN pairing (one and two steps), reconnecting from the saved pairing, every remote key, keyboard, app launch and Now Playing (Apple TV app; position, seek and play/pause). Confirmed on the RMC4 with the shipped `AppleTV-IP.dll`, driven from a test program: two-step PIN pairing, pairing storage in `/user/AppleTV-IP/`, the remote connection and app list, Now Playing in the TV app and Apple Music (seek, play/pause, next, repeat, shuffle), keyboard, and reconnecting with no PIN after a program restart and after a reboot. Not yet confirmed on hardware: the SIMPL+ module wrapper in a compiled SIMPL Windows program.
 
 RMC4 module test: pending. Not yet checked on the processor: the module loaded from SIMPL Windows, pairing, the remote, Now Playing, the `/user/AppleTV-IP/` storage folder, and surviving program loads and reboots.
 

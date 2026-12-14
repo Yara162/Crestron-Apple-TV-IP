@@ -104,3 +104,30 @@ Checks 5 and 5b failed again for the spike's own reason: it tries port 49153 and
 - Restart: both pairings reused without a PIN; the remote `Connected` 0.7 s after start, Now Playing `Connected` 0.09 s later, showing the episode at once.
 - Observed: while paused, the position showed 13:00 (the last position the Apple TV reported, at the seek) rather than about 13:21; the Apple TV appears not to send a fresh elapsed time on pause.
 
+## The shipped module on the RMC4 (Dec 13, 2026)
+
+`AppleTvIp.ModuleHarness` (a SIMPL# Pro program built with `dotnet`) loads `AppleTV-IP.dll`
+unpacked from `dist/AppleTV-IP.clz` (same SHA-256 as the shipped file) and calls it as the SIMPL+
+wrapper does: `Initialize(ip, "", 1, 1)`, then `Digital` / `Analog` / `Text` with the join ids,
+printing every output. Driven from the console with `atv start|press|set|text|show`. RMC4 on
+2.8006.00323.01, Living room Apple TV (10.0.5.118).
+
+| Check | Result |
+|---|---|
+| Discovery by IP | found Living room Apple TV on Companion port 49684 (it had moved from 49437) |
+| Two-step PIN pairing | both steps paired; both credentials outputs are 192 characters (`atv1:` form) |
+| Storage folder | `/user/AppleTV-IP/` holds `10_0_5_118.txt`, `10_0_5_118-airplay.txt`, `10_0_5_118-apps.txt` |
+| Remote and apps | `Connected`; `App_Count` 106; slots filled priority-first; one name shows as `GOLF?` (character mapping) |
+| Now Playing, TV app | *Severance*: title, state, position, duration, progress and their texts update every second |
+| Seek on the progress scale | `NP_Seek_Progress` 32768 seeked to 28:53 of 57:45 |
+| Play/pause (AirPlay) | paused, then resumed |
+| Apple Music | title, artist, album, genre; `NP_Next` changed track; `NP_Repeat` read 2, 1, 0; `NP_Shuffle` 1, 0 |
+| Keyboard | `Keyboard_Active` 1 on a search field; set, append, backspace, clear all reflected in `Keyboard_Text$` |
+| `progreset -p:1` | outputs cleared on stop; after start, remote and Now Playing reconnected with no PIN |
+| Full reboot (`reboot`) | after the processor restarted, remote and Now Playing reconnected with no PIN |
+| Error log | only `AppleTV-IP[10.0.5.118]: module 1.0.0 started` notices |
+
+Not covered here: the SIMPL+ wrapper itself (signal wiring in a compiled SIMPL program, strings
+through SIMPL signals, error-log noise from unconnected outputs). With Debug on, the console log
+shows "…" in status lines as "&"; the `Status$` output itself carries "...".
+
