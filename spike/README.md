@@ -154,3 +154,8 @@ values (each one a change event in SIMPL). And SIMPL Windows' first compile on a
 at `AppleTvModule atv;` (line 126, "Statement outside of function scope"); it compiled once
 `SPlsWork` held the files a standalone `SPlusCC` compile generates.
 
+Follow-up the same day: the first-compile failure came from mixing a standalone `SPlusCC` work
+folder with SIMPL Windows' own compile, and from `dist/` lacking the `.ush`. A clean folder holding
+only the program and the three shipped files (`.clz`, `.usp`, `.ush`) compiled in SIMPL Windows with
+no errors (`spike/simpl-clean/`), with the change-only outputs build.
+

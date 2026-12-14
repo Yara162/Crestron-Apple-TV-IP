@@ -6,7 +6,7 @@ See the [setup guide](docs/SETUP.md) for commissioning, pairing and the status m
 
 ## Install
 
-Copy `dist/AppleTV-IP.clz` and `dist/AppleTV-IP.usp` into your SIMPL Windows program folder (or the user SIMPL+ folder); both must sit together. Add **Apple TV IP** to the program, one module per Apple TV, and set the parameters. Steps are in [docs/SETUP.md](docs/SETUP.md).
+Copy `dist/AppleTV-IP.clz`, `dist/AppleTV-IP.usp` and `dist/AppleTV-IP.ush` into your SIMPL Windows program folder (or the user SIMPL+ folder); all three must sit together. Add **Apple TV IP** to the program, one module per Apple TV, and set the parameters. Steps are in [docs/SETUP.md](docs/SETUP.md).
 
 ## Status
 
@@ -33,7 +33,7 @@ Build the module (needs the .NET SDK and SIMPL Windows):
 powershell -ExecutionPolicy Bypass -File tools/build_module.ps1
 ```
 
-It writes `dist/AppleTV-IP.clz` and `dist/AppleTV-IP.usp`. Core and BouncyCastle are merged into the library with ILRepack and `tools/Internalize`, so SIMPL+ sees only the module. `dotnet build -o` is not supported for the Crestron project.
+It writes `dist/AppleTV-IP.clz`, `dist/AppleTV-IP.usp` and the compiled header `dist/AppleTV-IP.ush`. Core and BouncyCastle are merged into the library with ILRepack and `tools/Internalize`, so SIMPL+ sees only the module. `dotnet build -o` is not supported for the Crestron project.
 
 Run the tests (net8.0 and net472):
 

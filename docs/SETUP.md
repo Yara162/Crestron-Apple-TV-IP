@@ -18,7 +18,7 @@ The module has no Sleep or Wake signal for this reason. If someone puts the Appl
 
 ## Adding the module
 
-1. Copy `AppleTV-IP.clz` and `AppleTV-IP.usp` into your SIMPL Windows program folder, or into the user SIMPL+ folder. Both files must sit together.
+1. Copy `AppleTV-IP.clz`, `AppleTV-IP.usp` and `AppleTV-IP.ush` into your SIMPL Windows program folder, or into the user SIMPL+ folder. All three must sit together: SIMPL Windows lists the symbol from the `.ush`, and the module needs the `.clz` beside it.
 2. In SIMPL Windows, add **Apple TV IP** from the SIMPL+ module list. The symbol currently shows under Miscellaneous; the category will be set after the processor test.
 3. Use one module per Apple TV.
 4. Set the parameters:
@@ -136,7 +136,7 @@ Build the module (needs the .NET SDK and SIMPL Windows):
 powershell -ExecutionPolicy Bypass -File tools/build_module.ps1
 ```
 
-It writes `dist/AppleTV-IP.clz` and `dist/AppleTV-IP.usp`. The library merges Core and BouncyCastle into one assembly with ILRepack and `tools/Internalize`, so SIMPL+ sees only the module's own class. `dotnet build -o` is not supported for the Crestron project; use the script.
+It writes `dist/AppleTV-IP.clz`, `dist/AppleTV-IP.usp` and the compiled header `dist/AppleTV-IP.ush`. The library merges Core and BouncyCastle into one assembly with ILRepack and `tools/Internalize`, so SIMPL+ sees only the module's own class. `dotnet build -o` is not supported for the Crestron project; use the script.
 
 Run the tests, on net8.0 and net472:
 

@@ -1,7 +1,8 @@
 # Builds the Apple TV IP module for Crestron 4-Series:
 #   1. the SIMPL# library (src/AppleTvIp.Crestron -> AppleTV-IP.clz, Core and BouncyCastle merged in);
 #   2. the SIMPL+ module (simplplus/AppleTV-IP.usp), compiled against that library with SPlusCC;
-#   3. copies AppleTV-IP.clz and AppleTV-IP.usp to dist/.
+#   3. copies AppleTV-IP.clz, AppleTV-IP.usp and the compiled header AppleTV-IP.ush to dist/
+#      (SIMPL Windows lists a SIMPL+ symbol only when its .ush is beside the .usp).
 # Fails on any SIMPL+ compiler error. Needs the .NET SDK and SIMPL Windows (for SPlusCC.exe).
 #
 #   powershell -ExecutionPolicy Bypass -File tools/build_module.ps1
@@ -40,9 +41,11 @@ try {
         throw "SIMPL+ compile failed (exit $($p.ExitCode))"
     }
 
+    $ush = Join-Path $work 'AppleTV-IP.ush'
+    if (-not (Test-Path $ush)) { throw "SIMPL+ compiler wrote no header: $ush" }
     New-Item -ItemType Directory -Force -Path $dist | Out-Null
-    Copy-Item $clz, $usp -Destination $dist -Force
-    Write-Host "== Done: $dist\AppleTV-IP.clz and $dist\AppleTV-IP.usp"
+    Copy-Item $clz, $usp, $ush -Destination $dist -Force
+    Write-Host "== Done: $dist\AppleTV-IP.clz, AppleTV-IP.usp and AppleTV-IP.ush"
 }
 finally {
     # Never let cleanup hide the real error (or fail a build that already succeeded).
