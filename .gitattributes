@@ -6,3 +6,4 @@
 *.clz binary
 *.usp text eol=crlf
 *.ush binary
+*.smw binary
