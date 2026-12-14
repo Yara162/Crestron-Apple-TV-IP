@@ -122,6 +122,7 @@ printing every output. Driven from the console with `atv start|press|set|text|sh
 | Seek on the progress scale | `NP_Seek_Progress` 32768 seeked to 28:53 of 57:45 |
 | Play/pause (AirPlay) | paused, then resumed |
 | Apple Music | title, artist, album, genre; `NP_Next` changed track; `NP_Repeat` read 2, 1, 0; `NP_Shuffle` 1, 0 |
+| App launch, keys | `App_Launch[2]` opened YouTube; Home, a tapped Right, a held Right (continuous scroll on release timing) and Left all acted on the TV (seen by the owner) |
 | Keyboard | `Keyboard_Active` 1 on a search field; set, append, backspace, clear all reflected in `Keyboard_Text$` |
 | `progreset -p:1` | outputs cleared on stop; after start, remote and Now Playing reconnected with no PIN |
 | Full reboot (`reboot`) | after the processor restarted, remote and Now Playing reconnected with no PIN |
