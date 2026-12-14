@@ -19,7 +19,7 @@ The module has no Sleep or Wake signal for this reason. If someone puts the Appl
 ## Adding the module
 
 1. Copy `AppleTV-IP.clz`, `AppleTV-IP.usp` and `AppleTV-IP.ush` into your SIMPL Windows program folder, or into the user SIMPL+ folder. All three must sit together: SIMPL Windows lists the symbol from the `.ush`, and the module needs the `.clz` beside it.
-2. In SIMPL Windows, add **Apple TV IP** from the SIMPL+ module list. The symbol currently shows under Miscellaneous; the category will be set after the processor test.
+2. In SIMPL Windows, add **Apple TV IP** from the SIMPL+ module list. It is listed under **Custom**.
 3. Use one module per Apple TV.
 4. Set the parameters:
    - **IP_Address** (recommended, with a DHCP reservation): the module connects to the Apple TV at that address and shows the name it reports on `Device_Name_Out$`.

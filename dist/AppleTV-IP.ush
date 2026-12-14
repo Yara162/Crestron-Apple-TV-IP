@@ -296,7 +296,8 @@
   Expand=expand_separately
   Expand2=expand_separately
   ProgramTree=Logic
-  SymbolTree=0
+  SymbolTree=46
+  UserSymTreeName=<unnamed>
   Hint=
   PdfHelp=
   HelpID= 

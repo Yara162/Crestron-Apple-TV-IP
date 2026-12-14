@@ -10,7 +10,7 @@ Version 1.0.0. MIT licence. https://github.com/Yara162/Crestron-Apple-TV-IP
 */
 
 #SYMBOL_NAME "Apple TV IP"
-#CATEGORY "0" // see the Task 6 note in the build plan: replace with the media category id
+#CATEGORY "46" // Custom, beside Crestron's own Apple TV module
 #DEFAULT_VOLATILE
 #ENABLE_STACK_CHECKING
 #USER_SIMPLSHARP_LIBRARY "AppleTV-IP"

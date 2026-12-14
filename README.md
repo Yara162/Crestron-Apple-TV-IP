@@ -12,7 +12,7 @@ Copy `dist/AppleTV-IP.clz`, `dist/AppleTV-IP.usp` and `dist/AppleTV-IP.ush` into
 
 Version 1.0.0. It finds an Apple TV by IP address or name, pairs with the PIN shown on the TV and keeps the pairing on the processor, sends the d-pad, Select, Menu, Home, Play/Pause, Previous, Next, skip, rewind/fast-forward and volume keys with available-control feedback, types into the Apple TV's text fields, opens apps from 50 slots pre-filled from the installed apps, and (with `Now_Playing` on) shows and controls what is playing over AirPlay 2 (pairing then asks for a second PIN).
 
-The module is 4-Series only. The SIMPL+ category is not set yet (the symbol shows under Miscellaneous); it will be set after the processor test.
+The module is 4-Series only. In SIMPL Windows the symbol is listed under **Custom** (category 46), beside Crestron's own Apple TV module.
 
 ## Tested on
 
